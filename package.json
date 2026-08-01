@@ -1,0 +1,339 @@
+{
+  "name": "ghost-writer-ollama",
+  "displayName": "Ghost Writer",
+  "description": "LLMが次の文章を予測。Tabで採用できる、文書作成のためのVS Codeインライン補完。",
+  "version": "0.1.0",
+  "publisher": "tetsuji16",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "icon": "assets/images/icon.png",
+  "galleryBanner": {
+    "color": "#1a2438",
+    "theme": "dark",
+    "href": "assets/images/banner.png"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tetsuji16/ghost-writer.git"
+  },
+  "categories": [
+    "Other",
+    "Machine Learning"
+  ],
+  "keywords": [
+    "writing",
+    "inline-completion",
+    "autocomplete",
+    "ollama",
+    "openrouter",
+    "markdown",
+    "japanese",
+    "ai-writing"
+  ],
+  "main": "./dist/extension.js",
+  "files": [
+    "dist/extension.js",
+    "assets/images/icon.png",
+    "assets/images/banner.png",
+    "package.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "activationEvents": [
+    "onLanguage:plaintext",
+    "onLanguage:markdown",
+    "onLanguage:restructuredtext",
+    "onLanguage:latex",
+    "onLanguage:asciidoc",
+    "onCommand:ghostWriter.generateContinuation",
+    "onCommand:ghostWriter.refreshStyleIndex",
+    "onCommand:ghostWriter.selectStyleDirectory",
+    "onCommand:ghostWriter.setOpenRouterApiKey",
+    "onCommand:ghostWriter.clearOpenRouterApiKey"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "ghostWriter.generateContinuation",
+        "title": "Ghost Writer: 文章の続きを生成"
+      },
+      {
+        "command": "ghostWriter.refreshStyleIndex",
+        "title": "Ghost Writer: 参照文書を再読み込み"
+      },
+      {
+        "command": "ghostWriter.selectStyleDirectory",
+        "title": "Ghost Writer: 参照フォルダーを選択"
+      },
+      {
+        "command": "ghostWriter.showOutput",
+        "title": "Ghost Writer: ログを表示"
+      },
+      {
+        "command": "ghostWriter.setOpenRouterApiKey",
+        "title": "Ghost Writer: OpenRouter APIキーを設定"
+      },
+      {
+        "command": "ghostWriter.clearOpenRouterApiKey",
+        "title": "Ghost Writer: 保存済みOpenRouter APIキーを削除"
+      }
+    ],
+    "configuration": {
+      "title": "Ghost Writer",
+      "properties": {
+        "ghostWriter.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "インライン文章補完を有効にします。"
+        },
+        "ghostWriter.ollamaUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:11434",
+          "description": "Ollama APIのベースURLです。"
+        },
+        "ghostWriter.model": {
+          "type": "string",
+          "default": "qwen2.5:7b",
+          "description": "文章生成に使うモデル名です。OpenRouterではOpenRouterのモデルIDを指定します。"
+        },
+        "ghostWriter.languageIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "plaintext",
+            "markdown",
+            "restructuredtext",
+            "latex",
+            "asciidoc"
+          ],
+          "description": "文章補完を有効にするVS Code言語IDです。"
+        },
+        "ghostWriter.styleDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "文体・内容の参考にする文書フォルダー。相対パスはワークスペース基準です。空欄なら参照しません。"
+        },
+        "ghostWriter.fileExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".txt",
+            ".md",
+            ".markdown",
+            ".rst",
+            ".adoc",
+            ".tex"
+          ],
+          "description": "参照フォルダーから読み込むファイル拡張子です。"
+        },
+        "ghostWriter.maxReferenceFiles": {
+          "type": "number",
+          "default": 300,
+          "minimum": 1,
+          "maximum": 5000,
+          "description": "索引に登録する参照ファイル数の上限です。"
+        },
+        "ghostWriter.maxFileSizeKB": {
+          "type": "number",
+          "default": 512,
+          "minimum": 1,
+          "maximum": 10240,
+          "description": "読み込む参照ファイル1件あたりの最大サイズ（KB）です。"
+        },
+        "ghostWriter.contextCharacters": {
+          "type": "number",
+          "default": 4000,
+          "minimum": 200,
+          "maximum": 30000,
+          "description": "カーソル前後からプロンプトへ含める最大文字数です。"
+        },
+        "ghostWriter.maxSuggestionCharacters": {
+          "type": "number",
+          "default": 500,
+          "minimum": 20,
+          "maximum": 4000,
+          "description": "提案する文章の最大文字数です。"
+        },
+        "ghostWriter.temperature": {
+          "type": "number",
+          "default": 0.65,
+          "minimum": 0,
+          "maximum": 2,
+          "description": "生成の多様性です。小さいほど安定した文章になります。"
+        },
+        "ghostWriter.debounceMs": {
+          "type": "number",
+          "default": 650,
+          "minimum": 0,
+          "maximum": 5000,
+          "description": "入力停止から自動補完を要求するまでの待ち時間（ミリ秒）です。"
+        },
+        "ghostWriter.systemInstruction": {
+          "type": "string",
+          "default": "あなたは文書執筆を補助するゴーストライターです。直前の文章の言語、文体、語調、視点、書式を保って自然な続きを書いてください。",
+          "description": "生成時にモデルへ与える追加指示です。"
+        },
+        "ghostWriter.provider": {
+          "type": "string",
+          "enum": [
+            "ollama",
+            "openrouter"
+          ],
+          "default": "ollama",
+          "description": "使用するLLMプロバイダです。"
+        },
+        "ghostWriter.openrouterUrl": {
+          "type": "string",
+          "default": "https://openrouter.ai/api/v1",
+          "description": "OpenRouter APIのベースURLです。"
+        },
+        "ghostWriter.triggerKind": {
+          "type": "string",
+          "enum": [
+            "debounce",
+            "sentenceEnd",
+            "paragraphEnd",
+            "manual",
+            "inline"
+          ],
+          "default": "debounce",
+          "description": "補完をトリガーする条件です。"
+        },
+        "ghostWriter.personas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "systemInstruction": {
+                "type": "string"
+              },
+              "temperature": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "maxSuggestionCharacters": {
+                "type": "number",
+                "minimum": 20,
+                "maximum": 4000
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description",
+              "systemInstruction"
+            ]
+          },
+          "default": [
+            {
+              "id": "default",
+              "name": "デフォルト",
+              "description": "バランスの取れた汎用的な文体",
+              "systemInstruction": "あなたは文書執筆を補助するゴーストライターです。直前の文章の言語、文体、語調、視点、書式を保って自然な続きを書いてください。"
+            },
+            {
+              "id": "formal",
+              "name": "フォーマル・ビジネス",
+              "description": "丁寧語・敬語を使ったビジネス文書向け",
+              "systemInstruction": "あなたはビジネス文書のプロフェッショナルなゴーストライターです。丁寧語・敬語を適切に使い、論理的で簡潔な文章を書いてください。箇条書きや見出し構造を保ちます。",
+              "temperature": 0.3,
+              "maxSuggestionCharacters": 800
+            },
+            {
+              "id": "creative",
+              "name": "クリエイティブ・小説",
+              "description": "感情豊かで描写的な小説・エッセイ向け",
+              "systemInstruction": "あなたは小説・エッセイのゴーストライターです。情景描写、感情表現、比喩を用いて、読者の心に残る文学的な文章を書いてください。一人称・三人称の視点を保ちます。",
+              "temperature": 0.8,
+              "maxSuggestionCharacters": 1000
+            },
+            {
+              "id": "technical",
+              "name": "技術文書・ドキュメント",
+              "description": "正確で構造化された技術文書向け",
+              "systemInstruction": "あなたは技術文書・APIドキュメントのゴーストライターです。正確性、一貫性、簡潔さを重視し、専門用語を適切に使用してください。コード例、手順、注意書きの形式を保ちます。",
+              "temperature": 0.2,
+              "maxSuggestionCharacters": 600
+            },
+            {
+              "id": "academic",
+              "name": "学術・論文",
+              "description": "客観的で論理的な学術論文向け",
+              "systemInstruction": "あなたは学術論文・レポートのゴーストライターです。客観的事実に基づき、論理的構成で、引用・参考文献形式を意識した文章を書いてください。主観を排し、受動態・定型表現を適切に用います。",
+              "temperature": 0.3,
+              "maxSuggestionCharacters": 800
+            },
+            {
+              "id": "casual",
+              "name": "カジュアル・ブログ",
+              "description": "親しみやすいブログ・SNS投稿向け",
+              "systemInstruction": "あなたはブログ・SNS投稿のゴーストライターです。読者に語りかけるような親しみやすいトーンで、絵文字や改行を効果的に使い、共感を呼ぶ文章を書いてください。",
+              "temperature": 0.7,
+              "maxSuggestionCharacters": 500
+            }
+          ],
+          "description": "文体・用途に応じたペルソナ設定です。"
+        },
+        "ghostWriter.activePersonaId": {
+          "type": "string",
+          "default": "default",
+          "description": "有効なペルソナIDです。"
+        },
+        "ghostWriter.enableCache": {
+          "type": "boolean",
+          "default": true,
+          "description": "提案キャッシュを有効にします。"
+        },
+        "ghostWriter.cacheTtlMs": {
+          "type": "number",
+          "default": 300000,
+          "minimum": 1000,
+          "maximum": 3600000,
+          "description": "同一文書状態の提案キャッシュの有効期限（ミリ秒）です。"
+        }
+      }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "ghostWriter.generateContinuation",
+          "when": "editorTextFocus",
+          "group": "1_modification"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "check": "tsc --noEmit",
+    "test": "npm run check && npx vitest run",
+    "package": "npm run check && node esbuild.mjs --production"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "@types/vscode": "^1.95.0",
+    "@vitest/coverage-v8": "^4.1.10",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.1",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.10"
+  }
+}

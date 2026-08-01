@@ -1,0 +1,268 @@
+import * as path from "node:path";
+import * as vscode from "vscode";
+import { WritingCompletionProvider } from "./completionProvider";
+import { getConfig, resolveStyleDirectory } from "./config";
+import { DocumentIndex } from "./documentIndex";
+import { IProvider, createProvider } from "./providers";
+
+let index: DocumentIndex;
+let output: vscode.OutputChannel;
+let statusBar: vscode.StatusBarItem;
+let currentProvider: IProvider | null = null;
+let completionProvider: WritingCompletionProvider;
+let secrets: vscode.SecretStorage;
+// rebuildIndex 多重実行防止用ミューテックス
+let rebuildLock = false;
+
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  output = vscode.window.createOutputChannel("Ghost Writer");
+  index = new DocumentIndex();
+  secrets = context.secrets;
+  const initialConfig = await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri);
+  currentProvider = await createProvider(initialConfig, output);
+  completionProvider = new WritingCompletionProvider(currentProvider, index, output, getConfig);
+  statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
+  statusBar.command = "ghostWriter.refreshStyleIndex";
+  statusBar.tooltip = "Ghost Writer: クリックして参照文書を再読み込み";
+  context.subscriptions.push(output, statusBar);
+
+  // 対象言語の判定はプロバイダ内で行う。設定変更後も再起動不要で反映できる。
+  const selector: vscode.DocumentSelector = [
+    { scheme: "file" },
+    { scheme: "untitled" }
+  ];
+  context.subscriptions.push(
+    vscode.languages.registerInlineCompletionItemProvider(selector, completionProvider),
+    vscode.commands.registerCommand("ghostWriter.generateContinuation", () => generateAtCursor()),
+    vscode.commands.registerCommand("ghostWriter.refreshStyleIndex", () => rebuildIndex()),
+    vscode.commands.registerCommand("ghostWriter.selectStyleDirectory", () => selectStyleDirectory()),
+    vscode.commands.registerCommand("ghostWriter.showOutput", () => output.show()),
+    vscode.commands.registerCommand("ghostWriter.setOpenRouterApiKey", () => setOpenRouterApiKey()),
+    vscode.commands.registerCommand("ghostWriter.clearOpenRouterApiKey", () => clearOpenRouterApiKey()),
+    vscode.workspace.onDidChangeConfiguration(async (event) => {
+      if (event.affectsConfiguration("ghostWriter")) {
+        updateStatus();
+        if (
+          event.affectsConfiguration("ghostWriter.styleDirectory") ||
+          event.affectsConfiguration("ghostWriter.fileExtensions") ||
+          event.affectsConfiguration("ghostWriter.maxReferenceFiles") ||
+          event.affectsConfiguration("ghostWriter.maxFileSizeKB")
+        ) {
+          await rebuildIndex(false);
+        }
+        // プロバイダ変更時はプロバイダを再作成
+        if (event.affectsConfiguration("ghostWriter.provider") ||
+            event.affectsConfiguration("ghostWriter.ollamaUrl") ||
+            event.affectsConfiguration("ghostWriter.openrouterUrl") ||
+            event.affectsConfiguration("ghostWriter.model")) {
+          const newConfig = await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri);
+          currentProvider = await createProvider(newConfig, output);
+          completionProvider.updateProvider(currentProvider);
+        }
+      }
+    })
+  );
+
+  updateStatus();
+  await rebuildIndex(false);
+  output.appendLine("Ghost Writerを起動しました。");
+}
+
+export function deactivate(): void {
+  index?.clear();
+}
+
+async function rebuildIndex(showNotification = true): Promise<void> {
+  // 多重実行防止
+  if (rebuildLock) {
+    output.appendLine("[索引] 再構築中のためスキップしました。");
+    return;
+  }
+  rebuildLock = true;
+
+  const editorUri = vscode.window.activeTextEditor?.document.uri;
+  const config = getConfig(editorUri);
+  const directory = resolveStyleDirectory(config, editorUri);
+  if (!directory) {
+    index.clear();
+    updateStatus();
+    rebuildLock = false;
+    if (showNotification) {
+      void vscode.window.showInformationMessage("参照フォルダーは設定されていません。");
+    }
+    return;
+  }
+
+  statusBar.text = "$(sync~spin) Ghost Writer";
+  statusBar.show();
+  try {
+    await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Window,
+        title: "Ghost Writer: 参照文書を読み込み中"
+      },
+      () => index.rebuild(directory, {
+        extensions: config.fileExtensions,
+        maxFiles: config.maxReferenceFiles,
+        maxFileSizeBytes: config.maxFileSizeBytes
+      })
+    );
+    completionProvider?.clearCache();
+    output.appendLine(`[索引] ${directory} から ${index.fileCount} ファイルを読み込みました。`);
+    if (showNotification) {
+      void vscode.window.showInformationMessage(`Ghost Writer: ${index.fileCount}件の参照文書を読み込みました。`);
+    }
+  } catch (error) {
+    index.clear();
+    const message = error instanceof Error ? error.message : String(error);
+    output.appendLine(`[索引] ${message}`);
+    if (showNotification) {
+      void vscode.window.showErrorMessage(`参照文書を読み込めません: ${message}`);
+    }
+  } finally {
+    updateStatus();
+    rebuildLock = false;
+  }
+}
+
+async function selectStyleDirectory(): Promise<void> {
+  const selected = await vscode.window.showOpenDialog({
+    canSelectFiles: false,
+    canSelectFolders: true,
+    canSelectMany: false,
+    openLabel: "このフォルダーを参照"
+  });
+  if (!selected?.[0]) {
+    return;
+  }
+
+  const uri = selected[0];
+  const workspaceFolder = vscode.workspace.getWorkspaceFolder(uri)
+    ?? vscode.workspace.workspaceFolders?.[0];
+  const value = workspaceFolder && isWithin(uri.fsPath, workspaceFolder.uri.fsPath)
+    ? path.relative(workspaceFolder.uri.fsPath, uri.fsPath) || "."
+    : uri.fsPath;
+  await vscode.workspace
+    .getConfiguration("ghostWriter", vscode.window.activeTextEditor?.document.uri)
+    .update("styleDirectory", value, vscode.ConfigurationTarget.Workspace);
+  await rebuildIndex();
+}
+
+async function generateAtCursor(): Promise<void> {
+  if (!currentProvider) {
+    void vscode.window.showErrorMessage("プロバイダが初期化されていません。");
+    return;
+  }
+  const editor = vscode.window.activeTextEditor;
+  if (!editor) {
+    return;
+  }
+  const document = editor.document;
+  const config = await getRuntimeConfig(document.uri);
+  const position = editor.selection.active;
+  const offset = document.offsetAt(position);
+  const text = document.getText();
+  const prefix = text.slice(Math.max(0, offset - config.contextCharacters), offset);
+  const suffix = text.slice(offset, offset + Math.floor(config.contextCharacters / 2));
+  const cancellation = new vscode.CancellationTokenSource();
+
+  try {
+    const completion = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: `Ghost Writer (${config.model}) が執筆中…`,
+        cancellable: true
+      },
+      async (_progress, token) => {
+        token.onCancellationRequested(() => cancellation.cancel());
+        const { buildPrompt, estimateMaxTokens } = await import("./providers.js");
+        const promptContext = {
+          prefix,
+          suffix,
+          references: index.search(prefix),
+          documentName: path.basename(document.fileName),
+          systemInstruction: config.systemInstruction,
+          maxSuggestionCharacters: config.maxSuggestionCharacters
+        };
+        const prompt = buildPrompt(promptContext);
+        const maxTokens = estimateMaxTokens(config.maxSuggestionCharacters, prefix);
+
+        const abortController = new AbortController();
+        token.onCancellationRequested(() => abortController.abort());
+
+        const result = await currentProvider!.generate({
+          prompt,
+          temperature: config.temperature,
+          maxTokens,
+          maxCharacters: config.maxSuggestionCharacters,
+          stopSequences: ["<|GW_END|>", "<|GW_SUFFIX|>"],
+          signal: abortController.signal
+        });
+        return result.text;
+      }
+    );
+    if (completion) {
+      await editor.edit((builder) => builder.insert(position, completion));
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    output.appendLine(`[生成] ${message}`);
+    const action = await vscode.window.showErrorMessage(
+      `Ghost Writer: ${message}`,
+      "ログを表示"
+    );
+    if (action) {
+      output.show();
+    }
+  } finally {
+    cancellation.dispose();
+  }
+}
+
+async function getRuntimeConfig(resource?: vscode.Uri): Promise<ReturnType<typeof getConfig>> {
+  const config = getConfig(resource);
+  return {
+    ...config,
+    openrouterApiKey: await secrets.get("openrouterApiKey") ?? ""
+  };
+}
+
+async function setOpenRouterApiKey(): Promise<void> {
+  const key = await vscode.window.showInputBox({
+    title: "Ghost Writer: OpenRouter APIキー",
+    prompt: "キーはVS Codeの秘密ストレージにのみ保存されます。",
+    password: true,
+    ignoreFocusOut: true
+  });
+  if (!key) {
+    return;
+  }
+  await secrets.store("openrouterApiKey", key.trim());
+  currentProvider = await createProvider(await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri), output);
+  completionProvider.updateProvider(currentProvider);
+  void vscode.window.showInformationMessage("OpenRouter APIキーを秘密ストレージに保存しました。");
+}
+
+async function clearOpenRouterApiKey(): Promise<void> {
+  await secrets.delete("openrouterApiKey");
+  currentProvider = await createProvider(await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri), output);
+  completionProvider.updateProvider(currentProvider);
+  void vscode.window.showInformationMessage("保存済みOpenRouter APIキーを削除しました。");
+}
+
+function updateStatus(): void {
+  const config = getConfig(vscode.window.activeTextEditor?.document.uri);
+  if (!config.enabled) {
+    statusBar.hide();
+    return;
+  }
+  statusBar.text = index?.fileCount
+    ? `$(edit) Ghost Writer \u00b7 ${index.fileCount}`
+    : "$(edit) Ghost Writer";
+  statusBar.show();
+}
+
+function isWithin(candidate: string, parent: string): boolean {
+  const relative = path.relative(parent, candidate);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}

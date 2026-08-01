@@ -1,0 +1,341 @@
+import * as vscode from "vscode";
+import { GhostWriterConfig } from "./config";
+import { DocumentIndex } from "./documentIndex";
+import { IProvider, GenerateOptions, GenerateResult, PromptContext, buildPrompt, estimateMaxTokens } from "./providers";
+
+/** キャッシュエントリ */
+interface CacheEntry {
+  suggestions: string[];
+  timestamp: number;
+}
+
+/** 提案生成状態 */
+interface GenerationState {
+  currentSuggestions: vscode.InlineCompletionItem[];
+  currentIndex: number;
+  isGenerating: boolean;
+  abortController: AbortController | null;
+  lastPrefix: string;
+  lastPosition: vscode.Position;
+}
+
+export class WritingCompletionProvider implements vscode.InlineCompletionItemProvider {
+  private generation = 0;
+  private provider: IProvider | null = null;
+  private state: GenerationState = {
+    currentSuggestions: [],
+    currentIndex: 0,
+    isGenerating: false,
+    abortController: null,
+    lastPrefix: "",
+    lastPosition: new vscode.Position(0, 0)
+  };
+  private cache = new Map<string, CacheEntry>();
+  private cacheHits = 0;
+  private cacheMisses = 0;
+
+  constructor(
+    private client: IProvider,
+    private readonly index: DocumentIndex,
+    private readonly output: vscode.OutputChannel,
+    private readonly getConfig: (resource?: vscode.Uri) => GhostWriterConfig
+  ) {}
+
+  async provideInlineCompletionItems(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    context: vscode.InlineCompletionContext,
+    token: vscode.CancellationToken
+  ): Promise<vscode.InlineCompletionItem[]> {
+    const config = this.getConfig(document.uri);
+
+    if (!config.enabled || !config.languageIds.includes(document.languageId)) {
+      return [];
+    }
+
+    // トリガー種別に応じたフィルタリング
+    if (!this.shouldTrigger(config, document, position, context)) {
+      return [];
+    }
+
+    const currentGeneration = ++this.generation;
+
+    const offset = document.offsetAt(position);
+    const allText = document.getText();
+    const prefix = allText.slice(Math.max(0, offset - config.contextCharacters), offset);
+    const suffix = allText.slice(offset, offset + Math.floor(config.contextCharacters / 2));
+
+    // プレフィックスが短すぎる場合はスキップ
+    if (prefix.trim().length < 3) {
+      return [];
+    }
+
+    // 参照文書の辞書で補完できる単語・定型句は即時に返す。
+    // この経路ではLLMへリクエストしないため、待ち時間もトークン消費も発生しない。
+    const localCompletions = this.index.completeLocally(prefix);
+    if (localCompletions.length > 0) {
+      const suggestions = localCompletions.map(
+        (text) => new vscode.InlineCompletionItem(text, new vscode.Range(position, position))
+      );
+      this.state.currentSuggestions = suggestions;
+      this.state.currentIndex = 0;
+      this.output.appendLine(`[Local] ${suggestions.length}件の辞書補完を提示`);
+      return suggestions;
+    }
+
+    // LLMを呼ぶ場合だけデバウンスする。ローカル辞書補完は入力直後に表示できる。
+    if (config.triggerKind === "debounce" && config.debounceMs > 0) {
+      await this.delay(config.debounceMs, token);
+    }
+    if (token.isCancellationRequested || currentGeneration !== this.generation) {
+      return [];
+    }
+
+    // キャッシュチェック
+    const cacheKey = this.getCacheKey(document, position, prefix, suffix, config);
+    if (config.enableCache) {
+      const cached = this.cache.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < config.cacheTtlMs) {
+        this.cacheHits++;
+        this.output.appendLine(`[Cache] Hit (${this.cacheHits}h/${this.cacheMisses}m)`);
+        const suggestions = cached.suggestions.map(
+          (text) => new vscode.InlineCompletionItem(text, new vscode.Range(position, position))
+        );
+        this.state.currentSuggestions = suggestions;
+        this.state.currentIndex = 0;
+        return suggestions;
+      }
+    }
+    this.cacheMisses++;
+
+    // 前回と同じ位置・プレフィックスならスキップ（重複防止）
+    if (this.state.lastPrefix === prefix && this.state.lastPosition.isEqual(position)) {
+      return this.state.currentSuggestions;
+    }
+
+    // 進行中の生成をキャンセル
+    this.cancelCurrentGeneration();
+
+    this.state.isGenerating = true;
+    this.state.lastPrefix = prefix;
+    this.state.lastPosition = position;
+    this.state.abortController = new AbortController();
+
+    try {
+      // 複数提案の生成
+      const suggestions = await this.generateSuggestions(config, prefix, suffix, document, position, this.state.abortController.signal, token);
+
+      if (token.isCancellationRequested || currentGeneration !== this.generation) {
+        return [];
+      }
+
+      this.state.currentSuggestions = suggestions;
+      this.state.currentIndex = 0;
+
+      // キャッシュ保存
+      if (config.enableCache && suggestions.length > 0) {
+        this.cache.set(cacheKey, {
+          suggestions: suggestions.map((item) => typeof item.insertText === "string" ? item.insertText : item.insertText.value),
+          timestamp: Date.now()
+        });
+        // キャッシュサイズ制限 (最大100エントリ)
+        if (this.cache.size > 100) {
+          const firstKey = this.cache.keys().next().value;
+          if (firstKey) { this.cache.delete(firstKey); }
+        }
+      }
+
+      return suggestions;
+    } catch (error) {
+      this.output.appendLine(`[補完] ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    } finally {
+      this.state.isGenerating = false;
+      this.state.abortController = null;
+    }
+  }
+
+  /** 次の提案を取得 */
+  async provideNextInlineCompletionItem(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token: vscode.CancellationToken
+  ): Promise<vscode.InlineCompletionItem | null> {
+    const config = this.getConfig(document.uri);
+    if (this.state.currentIndex < this.state.currentSuggestions.length - 1) {
+      this.state.currentIndex++;
+      return this.state.currentSuggestions[this.state.currentIndex];
+    }
+    // 新しい提案を生成
+    const suggestions = await this.provideInlineCompletionItems(document, position, {} as vscode.InlineCompletionContext, token);
+    if (suggestions.length > 0) {
+      this.state.currentIndex = 0;
+      return suggestions[0];
+    }
+    return null;
+  }
+
+  /** 前の提案を取得 */
+  async providePreviousInlineCompletionItem(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token: vscode.CancellationToken
+  ): Promise<vscode.InlineCompletionItem | null> {
+    if (this.state.currentIndex > 0) {
+      this.state.currentIndex--;
+      return this.state.currentSuggestions[this.state.currentIndex];
+    }
+    return null;
+  }
+
+  /** 複数提案を生成 */
+  private async generateSuggestions(
+    config: GhostWriterConfig,
+    prefix: string,
+    suffix: string,
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    abortSignal: AbortSignal,
+    token: vscode.CancellationToken
+  ): Promise<vscode.InlineCompletionItem[]> {
+    const suggestions: vscode.InlineCompletionItem[] = [];
+    const maxSuggestions = 1;
+
+    for (let i = 0; i < maxSuggestions; i++) {
+      if (abortSignal.aborted || token.isCancellationRequested) { break; }
+
+      // 多様性のため temperature を少しずつ変える
+      const variedTemp = Math.min(1.0, config.temperature + (i * 0.1));
+
+      const promptContext: PromptContext = {
+        prefix,
+        suffix,
+        references: this.index.search(prefix),
+        documentName: document.fileName.split(/[\\/]/).pop() ?? "untitled",
+        systemInstruction: config.systemInstruction,
+        maxSuggestionCharacters: config.maxSuggestionCharacters
+      };
+
+      const prompt = buildPrompt(promptContext);
+      const maxTokens = estimateMaxTokens(config.maxSuggestionCharacters, prefix);
+
+      const options: GenerateOptions = {
+        prompt,
+        temperature: variedTemp,
+        maxTokens,
+        maxCharacters: config.maxSuggestionCharacters,
+        stopSequences: ["<|GW_END|>", "<|GW_SUFFIX|>"],
+        signal: abortSignal
+      };
+
+      let result: GenerateResult;
+
+      result = await this.client.generate(options);
+
+      if (result.text && result.text.trim().length > 0) {
+        const range = new vscode.Range(position, position);
+        const item = new vscode.InlineCompletionItem(result.text, range);
+        suggestions.push(item);
+      }
+
+    }
+
+    return suggestions;
+  }
+
+  /** トリガー条件判定 */
+  private shouldTrigger(
+    config: GhostWriterConfig,
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    context: vscode.InlineCompletionContext
+  ): boolean {
+    // 手動トリガー時は常に許可
+    if (config.triggerKind === "manual" && context.selectedCompletionInfo) {
+      return true;
+    }
+
+    // インライン補完モード時
+    if (config.triggerKind === "inline") {
+      return true;
+    }
+
+    // 文末トリガー: ピリオド、改行、句点の直後
+    if (config.triggerKind === "sentenceEnd") {
+      const text = document.getText(new vscode.Range(
+        new vscode.Position(position.line, 0),
+        position
+      ));
+      return /[。\.!?]\s*$/.test(text);
+    }
+
+    // 段落末トリガー: 空行の直後
+    if (config.triggerKind === "paragraphEnd") {
+      const text = document.getText(new vscode.Range(
+        new vscode.Position(Math.max(0, position.line - 2), 0),
+        position
+      ));
+      return /\n\s*\n\s*$/.test(text);
+    }
+
+    // デフォルト: デバウンス
+    return config.triggerKind === "debounce";
+  }
+
+  /** キャッシュキー生成 */
+  private getCacheKey(document: vscode.TextDocument, position: vscode.Position, prefix: string, suffix: string, config: GhostWriterConfig): string {
+    const hash = this.hashString([
+      document.uri.toString(), document.version, position.line, position.character,
+      config.provider, config.ollamaUrl, config.openrouterUrl, config.model,
+      config.systemInstruction, config.temperature, config.maxSuggestionCharacters,
+      prefix.slice(-500), suffix.slice(0, 300)
+    ].join(":"));
+    return hash;
+  }
+
+  /** 簡易ハッシュ関数 */
+  private hashString(str: string): string {
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+      const char = str.charCodeAt(i);
+      hash = ((hash << 5) - hash) + char;
+      hash |= 0;
+    }
+    return hash.toString(36);
+  }
+
+  private cancelCurrentGeneration(): void {
+    if (this.state.abortController) {
+      this.state.abortController.abort();
+      this.state.abortController = null;
+    }
+  }
+
+  private delay(ms: number, token: vscode.CancellationToken): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(), ms);
+      token.onCancellationRequested(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+
+  /** キャッシュクリア */
+  clearCache(): void {
+    this.cache.clear();
+    this.cacheHits = 0;
+    this.cacheMisses = 0;
+  }
+
+  /** 統計取得 */
+  getCacheStats(): { hits: number; misses: number; size: number } {
+    return { hits: this.cacheHits, misses: this.cacheMisses, size: this.cache.size };
+  }
+
+  /** プロバイダ更新 (設定変更時) */
+  updateProvider(newProvider: IProvider): void {
+    this.client = newProvider;
+    this.clearCache();
+  }
+}
