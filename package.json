@@ -1,10 +1,13 @@
 {
   "name": "ghost-writer-ollama",
   "displayName": "Ghost Writer: Tab Writing",
-  "description": "LLM-powered inline text completion for writing in VS Code. Predict the next words and accept them with Tab.",
-  "version": "0.1.18",
+  "description": "AI-powered inline writing completions for VS Code using local Ollama or OpenRouter. Continue notes, docs, fiction, and more with native ghost text and Tab.",
+  "version": "0.1.19",
   "publisher": "tetsuji16",
   "license": "MIT",
+  "sponsor": {
+    "url": "https://github.com/sponsors/tetsuji16"
+  },
   "engines": {
     "vscode": "^1.95.0"
   },

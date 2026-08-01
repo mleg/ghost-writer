@@ -8,6 +8,8 @@ Write with the flow of code completion. Ghost Writer predicts the next words in 
 
 It is built for prose: notes, articles, specifications, technical documentation, fiction, and more.
 
+Ghost Writer is free and open source. If it helps your writing, you can [support the project on GitHub Sponsors](https://github.com/sponsors/tetsuji16).
+
 ## Why Ghost Writer
 
 - **Stay in the editor** — Suggestions use VS Code's native ghost-text UI.
@@ -110,6 +112,10 @@ npm run package
 ```
 
 Press `F5` in VS Code to launch an Extension Development Host.
+
+## Support
+
+For questions and bug reports, please [open an issue](https://github.com/tetsuji16/ghost-writer/issues). If Ghost Writer is useful to you, you can [support continued development on GitHub Sponsors](https://github.com/sponsors/tetsuji16).
 
 ## License
 
