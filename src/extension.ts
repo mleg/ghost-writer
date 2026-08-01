@@ -22,8 +22,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   currentProvider = await createProvider(initialConfig, output);
   completionProvider = new WritingCompletionProvider(currentProvider, index, output, getConfig);
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
-  statusBar.command = "ghostWriter.refreshStyleIndex";
-  statusBar.tooltip = "Ghost Writer: クリックして参照文書を再読み込み";
+  statusBar.command = "ghostWriter.openSettings";
+  statusBar.tooltip = "Ghost Writer: Open Settings";
   context.subscriptions.push(output, statusBar);
 
   // 対象言語の判定はプロバイダ内で行う。設定変更後も再起動不要で反映できる。
@@ -37,6 +37,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ghostWriter.refreshStyleIndex", () => rebuildIndex()),
     vscode.commands.registerCommand("ghostWriter.selectStyleDirectory", () => selectStyleDirectory()),
     vscode.commands.registerCommand("ghostWriter.showOutput", () => output.show()),
+    vscode.commands.registerCommand("ghostWriter.openSettings", () => openSettings()),
     vscode.commands.registerCommand("ghostWriter.setOpenRouterApiKey", () => setOpenRouterApiKey()),
     vscode.commands.registerCommand("ghostWriter.clearOpenRouterApiKey", () => clearOpenRouterApiKey()),
     vscode.workspace.onDidChangeConfiguration(async (event) => {
@@ -65,6 +66,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   updateStatus();
   await rebuildIndex(false);
+  await showFirstRunWelcome(context);
   output.appendLine("Ghost Writerを起動しました。");
 }
 
@@ -146,6 +148,29 @@ async function selectStyleDirectory(): Promise<void> {
     .getConfiguration("ghostWriter", vscode.window.activeTextEditor?.document.uri)
     .update("styleDirectory", value, vscode.ConfigurationTarget.Workspace);
   await rebuildIndex();
+}
+
+async function openSettings(): Promise<void> {
+  await vscode.commands.executeCommand(
+    "workbench.action.openSettings",
+    "@ext:tetsuji16.ghost-writer-ollama"
+  );
+}
+
+async function showFirstRunWelcome(context: vscode.ExtensionContext): Promise<void> {
+  const welcomeShownKey = "welcomeShown";
+  if (context.globalState.get<boolean>(welcomeShownKey)) {
+    return;
+  }
+
+  const action = await vscode.window.showInformationMessage(
+    "Ghost Writer is ready. Choose Ollama or OpenRouter in Settings before writing.",
+    "Open Settings"
+  );
+  await context.globalState.update(welcomeShownKey, true);
+  if (action === "Open Settings") {
+    await openSettings();
+  }
 }
 
 async function generateAtCursor(): Promise<void> {

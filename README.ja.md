@@ -28,9 +28,18 @@
    ```
 
 3. VS Code MarketplaceからGhost Writerをインストールします。
-4. テキストまたはMarkdownを開いて入力します。少し待つと候補が表示されます。
+4. `Ctrl+Shift+P`（macOSでは`Cmd+Shift+P`）でコマンドパレットを開き、**Ghost Writer: Open Settings** を実行して、プロバイダーとモデルを選びます。
+5. テキストまたはMarkdownを開いて入力します。少し待つと候補が表示されます。
 
 使用モデルが異なる場合は、`Ghost Writer: Model`を変更してください。
+
+### VS Code内での設定場所
+
+- 最も簡単なのは、コマンドパレットから **Ghost Writer: Open Settings** を実行する方法です。
+- または、左側の拡張機能ビューで **Ghost Writer: Tab Writing** を選び、歯車アイコンから **Extension Settings** を開きます。
+- 画面右下の `Ghost Writer` ステータスバー項目をクリックしても設定画面を開けます。参照フォルダー関連の操作はコマンドパレットから実行できます。
+
+別PC上のOllamaを使う場合は、**Ghost Writer: Ollama URL** に `http://192.168.1.50:11434` のようなLAN内URLを指定します。OpenRouterを使う場合は、プロバイダーを `openrouter` に切り替え、**Ghost Writer: Set OpenRouter API Key** を実行してから **Ghost Writer: Model** にOpenRouterのモデルIDを指定します。
 
 ## 補完の流れ
 

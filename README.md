@@ -28,9 +28,18 @@ It is built for prose: notes, articles, specifications, technical documentation,
    ```
 
 3. Install Ghost Writer from the VS Code Marketplace.
-4. Open a text or Markdown document and start writing. Pause briefly to receive a suggestion.
+4. Open the Command Palette with `Ctrl+Shift+P` (`Cmd+Shift+P` on macOS), run **Ghost Writer: Open Settings**, and choose your provider and model.
+5. Open a text or Markdown document and start writing. Pause briefly to receive a suggestion.
 
 Set `Ghost Writer: Model` if you use a model with a different name.
+
+### Finding settings in VS Code
+
+- Run **Ghost Writer: Open Settings** from the Command Palette. This is the quickest route.
+- Or open the Extensions view, select **Ghost Writer: Tab Writing**, click the gear icon, then choose **Extension Settings**.
+- The Ghost Writer status-bar item also opens its settings. The reference-folder commands remain available from the Command Palette.
+
+For an Ollama server on another PC, set **Ghost Writer: Ollama URL** to a full LAN URL such as `http://192.168.1.50:11434`. For OpenRouter, select `openrouter`, run **Ghost Writer: Set OpenRouter API Key**, then set **Ghost Writer: Model** to an OpenRouter model ID.
 
 ## How completion works
 
