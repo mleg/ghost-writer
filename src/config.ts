@@ -36,6 +36,7 @@ export interface GhostWriterConfig {
   activePersonaId: string;
   enableCache: boolean;
   cacheTtlMs: number;
+  debug: boolean;
 }
 
 const DEFAULT_PERSONAS: Persona[] = [
@@ -109,6 +110,7 @@ const DEFAULTS = {
   activePersonaId: "default",
   enableCache: true,
   cacheTtlMs: 5 * 60 * 1000, // 5分
+  debug: false,
 } as const;
 
 // 安全な数値取得 (型ガード + 範囲クリップ + デフォルトフォールバック)
@@ -233,7 +235,8 @@ export function getConfig(resource?: vscode.Uri): GhostWriterConfig {
     personas,
     activePersonaId: activePersona.id,
     enableCache: getBoolean(config, "enableCache", DEFAULTS.enableCache),
-    cacheTtlMs
+    cacheTtlMs,
+    debug: getBoolean(config, "debug", DEFAULTS.debug)
   };
 }
 

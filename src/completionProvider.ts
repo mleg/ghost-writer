@@ -38,7 +38,8 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
     private client: IProvider,
     private readonly index: DocumentIndex,
     private readonly output: vscode.OutputChannel,
-    private readonly getConfig: (resource?: vscode.Uri) => GhostWriterConfig
+    private readonly getConfig: (resource?: vscode.Uri) => GhostWriterConfig,
+    private readonly onGenerationError?: (message: string) => void
   ) {}
 
   async provideInlineCompletionItems(
@@ -122,6 +123,9 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
     this.state.abortController = new AbortController();
 
     try {
+      if (config.debug) {
+        this.output.appendLine(`[Debug] Requesting ${config.provider} model '${config.model}'`);
+      }
       // 複数提案の生成
       const suggestions = await this.generateSuggestions(config, prefix, suffix, document, position, this.state.abortController.signal, token);
 
@@ -131,6 +135,10 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
 
       this.state.currentSuggestions = suggestions;
       this.state.currentIndex = 0;
+
+      if (config.debug && suggestions.length === 0) {
+        this.output.appendLine("[Debug] The provider returned no completion text.");
+      }
 
       // キャッシュ保存
       if (config.enableCache && suggestions.length > 0) {
@@ -147,7 +155,9 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
 
       return suggestions;
     } catch (error) {
-      this.output.appendLine(`[補完] ${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      this.output.appendLine(`[Completion] ${message}`);
+      this.onGenerationError?.(message);
       return [];
     } finally {
       this.state.isGenerating = false;

@@ -12,6 +12,7 @@ let currentProvider: IProvider | null = null;
 let completionProvider: WritingCompletionProvider;
 let secrets: vscode.SecretStorage;
 let openRouterKeyPromptInProgress = false;
+let completionErrorNotificationVisible = false;
 // rebuildIndex 多重実行防止用ミューテックス
 let rebuildLock = false;
 
@@ -21,7 +22,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   secrets = context.secrets;
   const initialConfig = await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri);
   currentProvider = await createProvider(initialConfig, output);
-  completionProvider = new WritingCompletionProvider(currentProvider, index, output, getConfig);
+  completionProvider = new WritingCompletionProvider(
+    currentProvider,
+    index,
+    output,
+    getConfig,
+    (message) => void showCompletionError(message)
+  );
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
   statusBar.command = {
     command: "ghostWriter.configureProvider",
@@ -45,6 +52,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ghostWriter.openModelSettings", () => openModelSettings()),
     vscode.commands.registerCommand("ghostWriter.selectModel", () => selectModel()),
     vscode.commands.registerCommand("ghostWriter.configureProvider", () => configureProvider()),
+    vscode.commands.registerCommand("ghostWriter.testConnection", () => testConnection()),
     vscode.commands.registerCommand("ghostWriter.setOpenRouterApiKey", () => setOpenRouterApiKey()),
     vscode.commands.registerCommand("ghostWriter.clearOpenRouterApiKey", () => clearOpenRouterApiKey()),
     vscode.workspace.onDidChangeConfiguration(async (event) => {
@@ -226,6 +234,41 @@ async function selectModel(): Promise<void> {
   void vscode.window.showInformationMessage(`Ghost Writer model: ${choice.model}`);
 }
 
+async function testConnection(): Promise<void> {
+  const resource = vscode.window.activeTextEditor?.document.uri;
+  const config = await getRuntimeConfig(resource);
+  const provider = await createProvider(config, output);
+  output.appendLine(`[Diagnostic] Provider=${providerLabel(config.provider)}, model=${config.model}`);
+  output.appendLine(`[Diagnostic] Endpoint=${config.provider === "ollama" ? config.ollamaUrl : config.openrouterUrl}`);
+  const result = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: "Ghost Writer: Testing connection…"
+    },
+    () => provider.testConnection()
+  );
+  if (result.ok) {
+    output.appendLine("[Diagnostic] Connection succeeded.");
+    void vscode.window.showInformationMessage("Ghost Writer: Connection succeeded.");
+    return;
+  }
+
+  const message = result.error ?? "Unknown connection error";
+  output.appendLine(`[Diagnostic] Connection failed: ${message}`);
+  const action = await vscode.window.showErrorMessage(
+    `Ghost Writer connection failed: ${message}`,
+    config.provider === "openrouter" ? "Set API Key" : "Open Settings",
+    "Show Output"
+  );
+  if (action === "Set API Key") {
+    await setOpenRouterApiKey();
+  } else if (action === "Open Settings") {
+    await openSettings();
+  } else if (action === "Show Output") {
+    output.show();
+  }
+}
+
 async function configureProvider(): Promise<void> {
   const resource = vscode.window.activeTextEditor?.document.uri;
   const config = getConfig(resource);
@@ -374,6 +417,30 @@ async function clearOpenRouterApiKey(): Promise<void> {
   currentProvider = await createProvider(await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri), output);
   completionProvider.updateProvider(currentProvider);
   void vscode.window.showInformationMessage("保存済みOpenRouter APIキーを削除しました。");
+}
+
+async function showCompletionError(message: string): Promise<void> {
+  if (completionErrorNotificationVisible) {
+    return;
+  }
+  completionErrorNotificationVisible = true;
+  try {
+    const config = await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri);
+    const action = await vscode.window.showErrorMessage(
+      `Ghost Writer could not generate a completion: ${message}`,
+      config.provider === "openrouter" ? "Set API Key" : "Run Diagnostics",
+      "Show Output"
+    );
+    if (action === "Set API Key") {
+      await setOpenRouterApiKey();
+    } else if (action === "Run Diagnostics") {
+      await testConnection();
+    } else if (action === "Show Output") {
+      output.show();
+    }
+  } finally {
+    completionErrorNotificationVisible = false;
+  }
 }
 
 function updateStatus(): void {
