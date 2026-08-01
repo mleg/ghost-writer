@@ -22,7 +22,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   currentProvider = await createProvider(initialConfig, output);
   completionProvider = new WritingCompletionProvider(currentProvider, index, output, getConfig);
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
-  statusBar.command = "ghostWriter.openSettings";
+  statusBar.command = {
+    command: "workbench.action.openSettings",
+    title: "Ghost Writer: Open Settings",
+    arguments: ["@ext:tetsuji16.ghost-writer-ollama"]
+  };
   statusBar.tooltip = "Ghost Writer: Open Settings";
   context.subscriptions.push(output, statusBar);
 
@@ -66,7 +70,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   updateStatus();
   await rebuildIndex(false);
-  await showFirstRunWelcome(context);
   output.appendLine("Ghost Writerを起動しました。");
 }
 
@@ -155,22 +158,6 @@ async function openSettings(): Promise<void> {
     "workbench.action.openSettings",
     "@ext:tetsuji16.ghost-writer-ollama"
   );
-}
-
-async function showFirstRunWelcome(context: vscode.ExtensionContext): Promise<void> {
-  const welcomeShownKey = "welcomeShown";
-  if (context.globalState.get<boolean>(welcomeShownKey)) {
-    return;
-  }
-
-  const action = await vscode.window.showInformationMessage(
-    "Ghost Writer is ready. Choose Ollama or OpenRouter in Settings before writing.",
-    "Open Settings"
-  );
-  await context.globalState.update(welcomeShownKey, true);
-  if (action === "Open Settings") {
-    await openSettings();
-  }
 }
 
 async function generateAtCursor(): Promise<void> {
