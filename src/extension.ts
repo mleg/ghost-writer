@@ -382,11 +382,10 @@ function updateStatus(): void {
     statusBar.hide();
     return;
   }
-  const provider = providerLabel(config.provider);
   statusBar.text = index?.fileCount
-    ? `👻 Ghost Writer \u00b7 ${provider} \u00b7 ${index.fileCount}`
-    : `👻 Ghost Writer \u00b7 ${provider}`;
-  statusBar.tooltip = `Ghost Writer: ${provider} — Select AI Provider`;
+    ? `👻 Ghost Writer \u00b7 ${index.fileCount}`
+    : "👻 Ghost Writer";
+  statusBar.tooltip = "Ghost Writer: Select AI Provider";
   statusBar.show();
 }
 
