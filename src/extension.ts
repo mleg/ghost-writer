@@ -42,6 +42,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ghostWriter.selectStyleDirectory", () => selectStyleDirectory()),
     vscode.commands.registerCommand("ghostWriter.showOutput", () => output.show()),
     vscode.commands.registerCommand("ghostWriter.openSettings", () => openSettings()),
+    vscode.commands.registerCommand("ghostWriter.openModelSettings", () => openModelSettings()),
     vscode.commands.registerCommand("ghostWriter.configureProvider", () => configureProvider()),
     vscode.commands.registerCommand("ghostWriter.setOpenRouterApiKey", () => setOpenRouterApiKey()),
     vscode.commands.registerCommand("ghostWriter.clearOpenRouterApiKey", () => clearOpenRouterApiKey()),
@@ -164,6 +165,13 @@ async function openSettings(): Promise<void> {
   );
 }
 
+async function openModelSettings(): Promise<void> {
+  await vscode.commands.executeCommand(
+    "workbench.action.openSettings",
+    "@ext:tetsuji16.ghost-writer-ollama ghostWriter.model"
+  );
+}
+
 async function configureProvider(): Promise<void> {
   const resource = vscode.window.activeTextEditor?.document.uri;
   const config = getConfig(resource);
@@ -194,16 +202,10 @@ async function configureProvider(): Promise<void> {
 
   if (selection.provider === "openrouter") {
     await promptForOpenRouterApiKey();
-    return;
+  } else {
+    void vscode.window.showInformationMessage("Ghost Writer now uses Ollama.");
   }
-
-  const action = await vscode.window.showInformationMessage(
-    "Ghost Writer now uses Ollama.",
-    "Open Settings"
-  );
-  if (action === "Open Settings") {
-    await openSettings();
-  }
+  await openModelSettings();
 }
 
 async function generateAtCursor(): Promise<void> {

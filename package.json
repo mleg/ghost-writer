@@ -2,7 +2,7 @@
   "name": "ghost-writer-ollama",
   "displayName": "Ghost Writer: Tab Writing",
   "description": "LLM-powered inline text completion for writing in VS Code. Predict the next words and accept them with Tab.",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "publisher": "tetsuji16",
   "license": "MIT",
   "engines": {
@@ -51,6 +51,7 @@
     "onCommand:ghostWriter.refreshStyleIndex",
     "onCommand:ghostWriter.selectStyleDirectory",
     "onCommand:ghostWriter.openSettings",
+    "onCommand:ghostWriter.openModelSettings",
     "onCommand:ghostWriter.configureProvider",
     "onCommand:ghostWriter.setOpenRouterApiKey",
     "onCommand:ghostWriter.clearOpenRouterApiKey"
@@ -76,6 +77,10 @@
       {
         "command": "ghostWriter.openSettings",
         "title": "Ghost Writer: Open Settings"
+      },
+      {
+        "command": "ghostWriter.openModelSettings",
+        "title": "Ghost Writer: Open Model Settings"
       },
       {
         "command": "ghostWriter.configureProvider",
