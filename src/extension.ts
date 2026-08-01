@@ -43,6 +43,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ghostWriter.showOutput", () => output.show()),
     vscode.commands.registerCommand("ghostWriter.openSettings", () => openSettings()),
     vscode.commands.registerCommand("ghostWriter.openModelSettings", () => openModelSettings()),
+    vscode.commands.registerCommand("ghostWriter.selectModel", () => selectModel()),
     vscode.commands.registerCommand("ghostWriter.configureProvider", () => configureProvider()),
     vscode.commands.registerCommand("ghostWriter.setOpenRouterApiKey", () => setOpenRouterApiKey()),
     vscode.commands.registerCommand("ghostWriter.clearOpenRouterApiKey", () => clearOpenRouterApiKey()),
@@ -172,6 +173,59 @@ async function openModelSettings(): Promise<void> {
   );
 }
 
+async function selectModel(): Promise<void> {
+  const resource = vscode.window.activeTextEditor?.document.uri;
+  let config = await getRuntimeConfig(resource);
+  if (config.provider === "openrouter" && !config.openrouterApiKey) {
+    await promptForOpenRouterApiKey();
+    config = await getRuntimeConfig(resource);
+    if (!config.openrouterApiKey) {
+      return;
+    }
+  }
+
+  const provider = await createProvider(config, output);
+  const models = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: `Ghost Writer: Loading ${providerLabel(config.provider)} models…`
+    },
+    async () => provider.listModels ? provider.listModels() : []
+  );
+
+  if (models.length === 0) {
+    const action = await vscode.window.showWarningMessage(
+      `Ghost Writer could not find any ${providerLabel(config.provider)} models.`,
+      "Open Settings"
+    );
+    if (action === "Open Settings") {
+      await openSettings();
+    }
+    return;
+  }
+
+  const choice = await vscode.window.showQuickPick(
+    [...new Set(models)].sort((a, b) => a.localeCompare(b)).map((model) => ({
+      label: model === config.model ? `$(check) ${model}` : model,
+      description: model === config.model ? "Current model" : undefined,
+      model
+    })),
+    {
+      title: `Ghost Writer: Select ${providerLabel(config.provider)} Model`,
+      placeHolder: `Current model: ${config.model}`,
+      matchOnDescription: true
+    }
+  );
+  if (!choice) {
+    return;
+  }
+
+  await vscode.workspace
+    .getConfiguration("ghostWriter", resource)
+    .update("model", choice.model, vscode.ConfigurationTarget.Global);
+  void vscode.window.showInformationMessage(`Ghost Writer model: ${choice.model}`);
+}
+
 async function configureProvider(): Promise<void> {
   const resource = vscode.window.activeTextEditor?.document.uri;
   const config = getConfig(resource);
@@ -205,7 +259,7 @@ async function configureProvider(): Promise<void> {
   } else {
     void vscode.window.showInformationMessage("Ghost Writer now uses Ollama.");
   }
-  await openModelSettings();
+  await selectModel();
 }
 
 async function generateAtCursor(): Promise<void> {

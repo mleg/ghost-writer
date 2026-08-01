@@ -60,6 +60,7 @@
 - **Ghost Writer: Set OpenRouter API Key** — APIキーを秘密ストレージへ保存
 - **Ghost Writer: Select AI Provider** — OllamaまたはOpenRouterを選択して、次の設定へ進む
 - **Ghost Writer: Open Model Settings** — モデル設定を直接開く
+- **Ghost Writer: Select Model** — プロバイダーのモデル一覧を読み込み、リストから選択
 - **Ghost Writer: Show Output** — 診断ログを表示
 
 ## 設定例
