@@ -59,7 +59,6 @@ The reference folder is read only when Ghost Writer starts or when you run **Gho
 - **Ghost Writer: Refresh Reference Documents** — Rebuild the local index after editing reference files.
 - **Ghost Writer: Set OpenRouter API Key** — Store a key in VS Code Secret Storage.
 - **Ghost Writer: Select AI Provider** — Choose Ollama or OpenRouter and open the next setup step.
-- **Ghost Writer: Open Model Settings** — Open the model setting directly.
 - **Ghost Writer: Select Model** — Load the provider's available models and choose one from a list.
 - **Ghost Writer: Run Connection Diagnostics** — Verify provider access without sending document text.
 - **Ghost Writer: Show Output** — Open diagnostic logs.

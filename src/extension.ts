@@ -11,7 +11,7 @@ let statusBar: vscode.StatusBarItem;
 let currentProvider: IProvider | null = null;
 let completionProvider: WritingCompletionProvider;
 let secrets: vscode.SecretStorage;
-let openRouterKeyPromptInProgress = false;
+let openRouterKeyPrompt: Promise<boolean> | undefined;
 let completionErrorNotificationVisible = false;
 const inlineDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 // rebuildIndex 多重実行防止用ミューテックス
@@ -50,7 +50,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ghostWriter.selectStyleDirectory", () => selectStyleDirectory()),
     vscode.commands.registerCommand("ghostWriter.showOutput", () => output.show()),
     vscode.commands.registerCommand("ghostWriter.openSettings", () => openSettings()),
-    vscode.commands.registerCommand("ghostWriter.openModelSettings", () => openModelSettings()),
     vscode.commands.registerCommand("ghostWriter.selectModel", () => selectModel()),
     vscode.commands.registerCommand("ghostWriter.configureProvider", () => configureProvider()),
     vscode.commands.registerCommand("ghostWriter.testConnection", () => testConnection()),
@@ -215,64 +214,8 @@ async function openSettings(): Promise<void> {
   );
 }
 
-async function openModelSettings(): Promise<void> {
-  await vscode.commands.executeCommand(
-    "workbench.action.openSettings",
-    "@ext:tetsuji16.ghost-writer-ollama ghostWriter.model"
-  );
-}
-
 async function selectModel(): Promise<void> {
-  const resource = vscode.window.activeTextEditor?.document.uri;
-  let config = await getRuntimeConfig(resource);
-  if (config.provider === "openrouter" && !config.openrouterApiKey) {
-    await promptForOpenRouterApiKey();
-    config = await getRuntimeConfig(resource);
-    if (!config.openrouterApiKey) {
-      return;
-    }
-  }
-
-  const provider = await createProvider(config, output);
-  const models = await vscode.window.withProgress(
-    {
-      location: vscode.ProgressLocation.Notification,
-      title: `Ghost Writer: Loading ${providerLabel(config.provider)} models…`
-    },
-    async () => provider.listModels ? provider.listModels() : []
-  );
-
-  if (models.length === 0) {
-    const action = await vscode.window.showWarningMessage(
-      `Ghost Writer could not find any ${providerLabel(config.provider)} models.`,
-      "Open Settings"
-    );
-    if (action === "Open Settings") {
-      await openSettings();
-    }
-    return;
-  }
-
-  const choice = await vscode.window.showQuickPick(
-    [...new Set(models)].sort((a, b) => a.localeCompare(b)).map((model) => ({
-      label: model === config.model ? `$(check) ${model}` : model,
-      description: model === config.model ? "Current model" : undefined,
-      model
-    })),
-    {
-      title: `Ghost Writer: Select ${providerLabel(config.provider)} Model`,
-      placeHolder: `Current model: ${config.model}`,
-      matchOnDescription: true
-    }
-  );
-  if (!choice) {
-    return;
-  }
-
-  await vscode.workspace
-    .getConfiguration("ghostWriter", resource)
-    .update("model", choice.model, vscode.ConfigurationTarget.Global);
-  void vscode.window.showInformationMessage(`Ghost Writer model: ${choice.model}`);
+  await selectModelForCurrentProvider(false);
 }
 
 async function testConnection(): Promise<void> {
@@ -311,39 +254,181 @@ async function testConnection(): Promise<void> {
 }
 
 async function configureProvider(): Promise<void> {
-  const resource = vscode.window.activeTextEditor?.document.uri;
-  const config = getConfig(resource);
-  const selection = await vscode.window.showQuickPick([
-    {
-      label: "$(server) Ollama",
-      description: "Local or LAN-hosted Ollama model",
-      detail: "Set an Ollama URL and model name",
-      provider: "ollama" as const
-    },
-    {
-      label: "$(globe) OpenRouter",
-      description: "OpenRouter-hosted model",
-      detail: "Requires an OpenRouter API key",
-      provider: "openrouter" as const
+  while (true) {
+    const resource = vscode.window.activeTextEditor?.document.uri;
+    const config = getConfig(resource);
+    const selection = await vscode.window.showQuickPick([
+      {
+        label: "$(server) Ollama",
+        description: config.provider === "ollama" ? "Current provider" : "Local or LAN-hosted models",
+        detail: "Connect to Ollama on this computer or another computer on your LAN",
+        provider: "ollama" as const
+      },
+      {
+        label: "$(globe) OpenRouter",
+        description: config.provider === "openrouter" ? "Current provider" : "OpenRouter-hosted models",
+        detail: "Use an API key stored securely by VS Code",
+        provider: "openrouter" as const
+      }
+    ], {
+      title: "Ghost Writer Setup (1/2)",
+      placeHolder: "Select the AI provider for writing completions"
+    });
+    if (!selection) {
+      return;
     }
-  ], {
-    title: "Ghost Writer: Select AI Provider",
-    placeHolder: `Current provider: ${providerLabel(config.provider)}`
+    await vscode.workspace
+      .getConfiguration("ghostWriter", resource)
+      .update("provider", selection.provider, vscode.ConfigurationTarget.Global);
+
+    if (selection.provider === "openrouter" && !await promptForOpenRouterApiKey()) {
+      return;
+    }
+    if (!await selectModelForCurrentProvider(true)) {
+      return;
+    }
+  }
+}
+
+type ModelSelectionResult = "selected" | "back" | "refresh" | "settings" | "cancelled";
+
+interface ModelQuickPickItem extends vscode.QuickPickItem {
+  model: string;
+}
+
+async function selectModelForCurrentProvider(allowBack: boolean): Promise<boolean> {
+  const resource = vscode.window.activeTextEditor?.document.uri;
+  while (true) {
+    let config = await getRuntimeConfig(resource);
+    if (config.provider === "openrouter" && !config.openrouterApiKey) {
+      if (!await promptForOpenRouterApiKey()) {
+        return false;
+      }
+      config = await getRuntimeConfig(resource);
+    }
+
+    const provider = await createProvider(config, output);
+    const models = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: `Ghost Writer: Loading ${providerLabel(config.provider)} models…`
+      },
+      async () => provider.listModels ? provider.listModels() : []
+    );
+    if (models.length === 0) {
+      const action = await vscode.window.showWarningMessage(
+        `No ${providerLabel(config.provider)} models were found.`,
+        "Open Connection Settings"
+      );
+      if (action === "Open Connection Settings") {
+        await openProviderSettings(config.provider);
+      }
+      return false;
+    }
+
+    const result = await showModelQuickPick(config, models, resource, allowBack);
+    if (result === "refresh") {
+      continue;
+    }
+    if (result === "settings") {
+      await openProviderSettings(config.provider);
+      return false;
+    }
+    if (result === "back" && allowBack) {
+      return true;
+    }
+    return false;
+  }
+}
+
+function showModelQuickPick(
+  config: Awaited<ReturnType<typeof getRuntimeConfig>>,
+  models: string[],
+  resource: vscode.Uri | undefined,
+  allowBack: boolean
+): Promise<ModelSelectionResult> {
+  return new Promise((resolve) => {
+    const quickPick = vscode.window.createQuickPick<ModelQuickPickItem>();
+    const refreshButton: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon("refresh"),
+      tooltip: "Refresh model list"
+    };
+    const settingsButton: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon("gear"),
+      tooltip: "Open connection settings"
+    };
+    let settled = false;
+    let accepting = false;
+    const finish = (result: ModelSelectionResult) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      quickPick.hide();
+      quickPick.dispose();
+      resolve(result);
+    };
+
+    quickPick.title = allowBack ? "Ghost Writer Setup (2/2)" : "Ghost Writer: Select Model";
+    quickPick.placeholder = `Select a ${providerLabel(config.provider)} model`;
+    quickPick.matchOnDescription = true;
+    quickPick.buttons = [
+      ...(allowBack ? [vscode.QuickInputButtons.Back] : []),
+      refreshButton,
+      settingsButton
+    ];
+    quickPick.items = [...new Set(models)].sort((a, b) => a.localeCompare(b)).map((model) => ({
+      label: model,
+      description: model === config.model ? "Current model" : undefined,
+      model
+    }));
+    quickPick.onDidAccept(async () => {
+      const choice = quickPick.selectedItems[0];
+      if (!choice || accepting) {
+        return;
+      }
+      accepting = true;
+      quickPick.busy = true;
+      quickPick.enabled = false;
+      try {
+        await vscode.workspace
+          .getConfiguration("ghostWriter", resource)
+          .update("model", choice.model, vscode.ConfigurationTarget.Global);
+        void vscode.window.showInformationMessage(`Ghost Writer is ready: ${providerLabel(config.provider)} / ${choice.model}`);
+        finish("selected");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        void vscode.window.showErrorMessage(`Ghost Writer could not save the model: ${message}`);
+        quickPick.busy = false;
+        quickPick.enabled = true;
+      } finally {
+        accepting = false;
+      }
+    });
+    quickPick.onDidTriggerButton((button) => {
+      if (button === vscode.QuickInputButtons.Back) {
+        finish("back");
+      } else if (button === refreshButton) {
+        finish("refresh");
+      } else {
+        finish("settings");
+      }
+    });
+    quickPick.onDidHide(() => {
+      if (!accepting) {
+        finish("cancelled");
+      }
+    });
+    quickPick.show();
   });
-  if (!selection) {
-    return;
-  }
+}
 
-  await vscode.workspace
-    .getConfiguration("ghostWriter", resource)
-    .update("provider", selection.provider, vscode.ConfigurationTarget.Global);
-
-  if (selection.provider === "openrouter") {
-    await promptForOpenRouterApiKey();
-  } else {
-    void vscode.window.showInformationMessage("Ghost Writer now uses Ollama.");
-  }
-  await selectModel();
+async function openProviderSettings(provider: "ollama" | "openrouter"): Promise<void> {
+  const setting = provider === "ollama" ? "ghostWriter.ollamaUrl" : "ghostWriter.openrouterUrl";
+  await vscode.commands.executeCommand(
+    "workbench.action.openSettings",
+    `@ext:tetsuji16.ghost-writer-ollama ${setting}`
+  );
 }
 
 async function generateAtCursor(): Promise<void> {
@@ -425,7 +510,7 @@ async function getRuntimeConfig(resource?: vscode.Uri): Promise<ReturnType<typeo
   };
 }
 
-async function setOpenRouterApiKey(): Promise<void> {
+async function setOpenRouterApiKey(): Promise<boolean> {
   const key = await vscode.window.showInputBox({
     title: "Ghost Writer: OpenRouter APIキー",
     prompt: "キーはVS Codeの秘密ストレージにのみ保存されます。",
@@ -433,23 +518,27 @@ async function setOpenRouterApiKey(): Promise<void> {
     ignoreFocusOut: true
   });
   if (!key) {
-    return;
+    return false;
   }
   await secrets.store("openrouterApiKey", key.trim());
   currentProvider = await createProvider(await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri), output);
   completionProvider.updateProvider(currentProvider);
   void vscode.window.showInformationMessage("OpenRouter APIキーを秘密ストレージに保存しました。");
+  return true;
 }
 
-async function promptForOpenRouterApiKey(): Promise<void> {
-  if (openRouterKeyPromptInProgress || await secrets.get("openrouterApiKey")) {
-    return;
+async function promptForOpenRouterApiKey(): Promise<boolean> {
+  if (await secrets.get("openrouterApiKey")) {
+    return true;
   }
-  openRouterKeyPromptInProgress = true;
+  if (openRouterKeyPrompt) {
+    return openRouterKeyPrompt;
+  }
+  openRouterKeyPrompt = setOpenRouterApiKey();
   try {
-    await setOpenRouterApiKey();
+    return await openRouterKeyPrompt;
   } finally {
-    openRouterKeyPromptInProgress = false;
+    openRouterKeyPrompt = undefined;
   }
 }
 
