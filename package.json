@@ -1,8 +1,8 @@
 {
   "name": "ghost-writer-ollama",
   "displayName": "Ghost Writer: Tab Writing",
-  "description": "LLMが次の文章を予測。Tabで採用できる、文書作成のためのVS Codeインライン補完。",
-  "version": "0.1.0",
+  "description": "LLM-powered inline text completion for writing in VS Code. Predict the next words and accept them with Tab.",
+  "version": "0.1.1",
   "publisher": "tetsuji16",
   "license": "MIT",
   "engines": {
@@ -57,46 +57,46 @@
     "commands": [
       {
         "command": "ghostWriter.generateContinuation",
-        "title": "Ghost Writer: 文章の続きを生成"
+        "title": "Ghost Writer: Generate Continuation"
       },
       {
         "command": "ghostWriter.refreshStyleIndex",
-        "title": "Ghost Writer: 参照文書を再読み込み"
+        "title": "Ghost Writer: Refresh Reference Documents"
       },
       {
         "command": "ghostWriter.selectStyleDirectory",
-        "title": "Ghost Writer: 参照フォルダーを選択"
+        "title": "Ghost Writer: Select Reference Folder"
       },
       {
         "command": "ghostWriter.showOutput",
-        "title": "Ghost Writer: ログを表示"
+        "title": "Ghost Writer: Show Output"
       },
       {
         "command": "ghostWriter.setOpenRouterApiKey",
-        "title": "Ghost Writer: OpenRouter APIキーを設定"
+        "title": "Ghost Writer: Set OpenRouter API Key"
       },
       {
         "command": "ghostWriter.clearOpenRouterApiKey",
-        "title": "Ghost Writer: 保存済みOpenRouter APIキーを削除"
+        "title": "Ghost Writer: Clear Saved OpenRouter API Key"
       }
     ],
     "configuration": {
-      "title": "Ghost Writer",
+      "title": "Ghost Writer: Tab Writing",
       "properties": {
         "ghostWriter.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "インライン文章補完を有効にします。"
+          "description": "Enable inline writing completions."
         },
         "ghostWriter.ollamaUrl": {
           "type": "string",
           "default": "http://127.0.0.1:11434",
-          "description": "Ollama APIのベースURLです。"
+          "description": "Base URL for the Ollama API."
         },
         "ghostWriter.model": {
           "type": "string",
           "default": "qwen2.5:7b",
-          "description": "文章生成に使うモデル名です。OpenRouterではOpenRouterのモデルIDを指定します。"
+          "description": "Model used for generation. Use an OpenRouter model ID when OpenRouter is selected."
         },
         "ghostWriter.languageIds": {
           "type": "array",
@@ -110,13 +110,13 @@
             "latex",
             "asciidoc"
           ],
-          "description": "文章補完を有効にするVS Code言語IDです。"
+          "description": "VS Code language IDs that enable writing completions."
         },
         "ghostWriter.styleDirectory": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "文体・内容の参考にする文書フォルダー。相対パスはワークスペース基準です。空欄なら参照しません。"
+          "description": "Folder of reference documents. Relative paths are resolved from the workspace. Leave empty to disable references."
         },
         "ghostWriter.fileExtensions": {
           "type": "array",
@@ -131,54 +131,54 @@
             ".adoc",
             ".tex"
           ],
-          "description": "参照フォルダーから読み込むファイル拡張子です。"
+          "description": "File extensions read from the reference folder."
         },
         "ghostWriter.maxReferenceFiles": {
           "type": "number",
           "default": 300,
           "minimum": 1,
           "maximum": 5000,
-          "description": "索引に登録する参照ファイル数の上限です。"
+          "description": "Maximum number of reference files to index."
         },
         "ghostWriter.maxFileSizeKB": {
           "type": "number",
           "default": 512,
           "minimum": 1,
           "maximum": 10240,
-          "description": "読み込む参照ファイル1件あたりの最大サイズ（KB）です。"
+          "description": "Maximum size in KB for each reference file."
         },
         "ghostWriter.contextCharacters": {
           "type": "number",
           "default": 4000,
           "minimum": 200,
           "maximum": 30000,
-          "description": "カーソル前後からプロンプトへ含める最大文字数です。"
+          "description": "Maximum number of surrounding document characters included in the prompt."
         },
         "ghostWriter.maxSuggestionCharacters": {
           "type": "number",
           "default": 500,
           "minimum": 20,
           "maximum": 4000,
-          "description": "提案する文章の最大文字数です。"
+          "description": "Maximum number of characters in a suggestion."
         },
         "ghostWriter.temperature": {
           "type": "number",
           "default": 0.65,
           "minimum": 0,
           "maximum": 2,
-          "description": "生成の多様性です。小さいほど安定した文章になります。"
+          "description": "Generation diversity. Lower values produce more consistent suggestions."
         },
         "ghostWriter.debounceMs": {
           "type": "number",
           "default": 650,
           "minimum": 0,
           "maximum": 5000,
-          "description": "入力停止から自動補完を要求するまでの待ち時間（ミリ秒）です。"
+          "description": "Delay in milliseconds after typing stops before a generation request."
         },
         "ghostWriter.systemInstruction": {
           "type": "string",
-          "default": "あなたは文書執筆を補助するゴーストライターです。直前の文章の言語、文体、語調、視点、書式を保って自然な続きを書いてください。",
-          "description": "生成時にモデルへ与える追加指示です。"
+          "default": "You are a ghostwriter that helps people write documents. Continue naturally while preserving the language, style, tone, point of view, and formatting of the preceding text.",
+          "description": "Additional instruction sent to the model during generation."
         },
         "ghostWriter.provider": {
           "type": "string",
@@ -187,12 +187,12 @@
             "openrouter"
           ],
           "default": "ollama",
-          "description": "使用するLLMプロバイダです。"
+          "description": "LLM provider to use."
         },
         "ghostWriter.openrouterUrl": {
           "type": "string",
           "default": "https://openrouter.ai/api/v1",
-          "description": "OpenRouter APIのベースURLです。"
+          "description": "Base URL for the OpenRouter API."
         },
         "ghostWriter.triggerKind": {
           "type": "string",
@@ -204,7 +204,7 @@
             "inline"
           ],
           "default": "debounce",
-          "description": "補完をトリガーする条件です。"
+          "description": "Condition that triggers a completion request."
         },
         "ghostWriter.personas": {
           "type": "array",
@@ -244,69 +244,69 @@
           "default": [
             {
               "id": "default",
-              "name": "デフォルト",
-              "description": "バランスの取れた汎用的な文体",
-              "systemInstruction": "あなたは文書執筆を補助するゴーストライターです。直前の文章の言語、文体、語調、視点、書式を保って自然な続きを書いてください。"
+              "name": "Default",
+              "description": "Balanced, general-purpose writing style",
+              "systemInstruction": "You are a ghostwriter that helps people write documents. Continue naturally while preserving the language, style, tone, point of view, and formatting of the preceding text."
             },
             {
               "id": "formal",
-              "name": "フォーマル・ビジネス",
-              "description": "丁寧語・敬語を使ったビジネス文書向け",
-              "systemInstruction": "あなたはビジネス文書のプロフェッショナルなゴーストライターです。丁寧語・敬語を適切に使い、論理的で簡潔な文章を書いてください。箇条書きや見出し構造を保ちます。",
+              "name": "Formal Business",
+              "description": "Professional business writing with a concise, logical style",
+              "systemInstruction": "You are a professional ghostwriter for business documents. Write concise, logical prose with an appropriate professional tone. Preserve lists and heading structure.",
               "temperature": 0.3,
               "maxSuggestionCharacters": 800
             },
             {
               "id": "creative",
-              "name": "クリエイティブ・小説",
-              "description": "感情豊かで描写的な小説・エッセイ向け",
-              "systemInstruction": "あなたは小説・エッセイのゴーストライターです。情景描写、感情表現、比喩を用いて、読者の心に残る文学的な文章を書いてください。一人称・三人称の視点を保ちます。",
+              "name": "Creative Fiction",
+              "description": "Expressive fiction and essay writing",
+              "systemInstruction": "You are a ghostwriter for fiction and essays. Use vivid scenes, emotion, and imagery to create memorable prose while preserving the established narrative point of view.",
               "temperature": 0.8,
               "maxSuggestionCharacters": 1000
             },
             {
               "id": "technical",
-              "name": "技術文書・ドキュメント",
-              "description": "正確で構造化された技術文書向け",
-              "systemInstruction": "あなたは技術文書・APIドキュメントのゴーストライターです。正確性、一貫性、簡潔さを重視し、専門用語を適切に使用してください。コード例、手順、注意書きの形式を保ちます。",
+              "name": "Technical Documentation",
+              "description": "Accurate and structured technical writing",
+              "systemInstruction": "You are a ghostwriter for technical and API documentation. Prioritize accuracy, consistency, and clarity. Preserve code examples, procedures, and warnings.",
               "temperature": 0.2,
               "maxSuggestionCharacters": 600
             },
             {
               "id": "academic",
-              "name": "学術・論文",
-              "description": "客観的で論理的な学術論文向け",
-              "systemInstruction": "あなたは学術論文・レポートのゴーストライターです。客観的事実に基づき、論理的構成で、引用・参考文献形式を意識した文章を書いてください。主観を排し、受動態・定型表現を適切に用います。",
+              "name": "Academic",
+              "description": "Objective and logical academic writing",
+              "systemInstruction": "You are a ghostwriter for academic papers and reports. Write with an objective, logical structure and preserve citation and reference conventions. Avoid unsupported subjective claims.",
               "temperature": 0.3,
               "maxSuggestionCharacters": 800
             },
             {
               "id": "casual",
-              "name": "カジュアル・ブログ",
-              "description": "親しみやすいブログ・SNS投稿向け",
-              "systemInstruction": "あなたはブログ・SNS投稿のゴーストライターです。読者に語りかけるような親しみやすいトーンで、絵文字や改行を効果的に使い、共感を呼ぶ文章を書いてください。",
+              "name": "Casual Blog",
+              "description": "Friendly blog and social writing",
+              "systemInstruction": "You are a ghostwriter for blog posts and social content. Write in a friendly, conversational tone and use line breaks and emphasis effectively.",
               "temperature": 0.7,
               "maxSuggestionCharacters": 500
             }
           ],
-          "description": "文体・用途に応じたペルソナ設定です。"
+          "description": "Persona settings for different writing styles and purposes."
         },
         "ghostWriter.activePersonaId": {
           "type": "string",
           "default": "default",
-          "description": "有効なペルソナIDです。"
+          "description": "ID of the active persona."
         },
         "ghostWriter.enableCache": {
           "type": "boolean",
           "default": true,
-          "description": "提案キャッシュを有効にします。"
+          "description": "Enable the completion cache."
         },
         "ghostWriter.cacheTtlMs": {
           "type": "number",
           "default": 300000,
           "minimum": 1000,
           "maximum": 3600000,
-          "description": "同一文書状態の提案キャッシュの有効期限（ミリ秒）です。"
+          "description": "Completion cache lifetime in milliseconds for the same document state."
         }
       }
     },
