@@ -14,6 +14,7 @@ let secrets: vscode.SecretStorage;
 let openRouterKeyPrompt: Promise<boolean> | undefined;
 let completionErrorNotificationVisible = false;
 let predictionsTemporarilyPaused = false;
+let providerRefreshGeneration = 0;
 const inlineDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 // rebuildIndex 多重実行防止用ミューテックス
 let rebuildLock = false;
@@ -77,14 +78,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             event.affectsConfiguration("ghostWriter.ollamaUrl") ||
             event.affectsConfiguration("ghostWriter.openrouterUrl") ||
             event.affectsConfiguration("ghostWriter.model")) {
-          const newConfig = await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri);
-          currentProvider = await createProvider(newConfig, output);
-          completionProvider.updateProvider(currentProvider);
+          const newConfig = await refreshCurrentProvider(vscode.window.activeTextEditor?.document.uri);
           if (event.affectsConfiguration("ghostWriter.provider") && newConfig.provider === "openrouter") {
             void promptForOpenRouterApiKey();
           }
         }
       }
+    }),
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      void refreshCurrentProvider(editor?.document.uri);
     }),
     vscode.workspace.onDidChangeTextDocument((event) => scheduleInlineCompletion(event.document))
   );
@@ -206,14 +208,10 @@ async function selectStyleDirectory(): Promise<void> {
   }
 
   const uri = selected[0];
-  const workspaceFolder = vscode.workspace.getWorkspaceFolder(uri)
-    ?? vscode.workspace.workspaceFolders?.[0];
-  const value = workspaceFolder && isWithin(uri.fsPath, workspaceFolder.uri.fsPath)
-    ? path.relative(workspaceFolder.uri.fsPath, uri.fsPath) || "."
-    : uri.fsPath;
+  const value = uri.fsPath;
   await vscode.workspace
     .getConfiguration("ghostWriter", vscode.window.activeTextEditor?.document.uri)
-    .update("styleDirectory", value, vscode.ConfigurationTarget.Workspace);
+    .update("styleDirectory", value, vscode.ConfigurationTarget.Global);
   await rebuildIndex();
 }
 
@@ -609,7 +607,9 @@ async function generateAtCursor(): Promise<void> {
   }
   const document = editor.document;
   const config = await getRuntimeConfig(document.uri);
+  const provider = await createProvider(config, output);
   const position = editor.selection.active;
+  const documentVersion = document.version;
   const offset = document.offsetAt(position);
   const text = document.getText();
   const prefix = text.slice(Math.max(0, offset - config.contextCharacters), offset);
@@ -640,7 +640,7 @@ async function generateAtCursor(): Promise<void> {
         const abortController = new AbortController();
         token.onCancellationRequested(() => abortController.abort());
 
-        const result = await currentProvider!.generate({
+        const result = await provider.generate({
           prompt,
           temperature: config.temperature,
           maxTokens,
@@ -651,8 +651,15 @@ async function generateAtCursor(): Promise<void> {
         return result.text;
       }
     );
-    if (completion) {
+    if (
+      completion &&
+      vscode.window.activeTextEditor === editor &&
+      document.version === documentVersion &&
+      editor.selection.active.isEqual(position)
+    ) {
       await editor.edit((builder) => builder.insert(position, completion));
+    } else if (completion) {
+      output.appendLine("[生成] 文書が変更されたため、古い生成結果を破棄しました。");
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -677,6 +684,17 @@ async function getRuntimeConfig(resource?: vscode.Uri): Promise<ReturnType<typeo
   };
 }
 
+async function refreshCurrentProvider(resource?: vscode.Uri): Promise<ReturnType<typeof getConfig>> {
+  const refreshGeneration = ++providerRefreshGeneration;
+  const config = await getRuntimeConfig(resource);
+  const provider = await createProvider(config, output);
+  if (refreshGeneration === providerRefreshGeneration) {
+    currentProvider = provider;
+    completionProvider?.updateProvider(provider);
+  }
+  return config;
+}
+
 async function setOpenRouterApiKey(): Promise<boolean> {
   const key = await vscode.window.showInputBox({
     title: "Ghost Writer: OpenRouter APIキー",
@@ -688,8 +706,7 @@ async function setOpenRouterApiKey(): Promise<boolean> {
     return false;
   }
   await secrets.store("openrouterApiKey", key.trim());
-  currentProvider = await createProvider(await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri), output);
-  completionProvider.updateProvider(currentProvider);
+  await refreshCurrentProvider(vscode.window.activeTextEditor?.document.uri);
   void vscode.window.showInformationMessage("OpenRouter APIキーを秘密ストレージに保存しました。");
   return true;
 }
@@ -711,8 +728,7 @@ async function promptForOpenRouterApiKey(): Promise<boolean> {
 
 async function clearOpenRouterApiKey(): Promise<void> {
   await secrets.delete("openrouterApiKey");
-  currentProvider = await createProvider(await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri), output);
-  completionProvider.updateProvider(currentProvider);
+  await refreshCurrentProvider(vscode.window.activeTextEditor?.document.uri);
   void vscode.window.showInformationMessage("保存済みOpenRouter APIキーを削除しました。");
 }
 
@@ -758,9 +774,4 @@ function updateStatus(): void {
 
 function providerLabel(provider: "ollama" | "openrouter"): string {
   return provider === "openrouter" ? "OpenRouter" : "Ollama";
-}
-
-function isWithin(candidate: string, parent: string): boolean {
-  const relative = path.relative(parent, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }

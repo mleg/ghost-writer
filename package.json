@@ -126,6 +126,7 @@
         "ghostWriter.ollamaUrl": {
           "type": "string",
           "default": "http://127.0.0.1:11434",
+          "scope": "machine",
           "description": "Base URL for the Ollama API."
         },
         "ghostWriter.model": {
@@ -158,7 +159,7 @@
         "ghostWriter.styleDirectory": {
           "type": "string",
           "default": "",
-          "scope": "resource",
+          "scope": "machine",
           "description": "Folder of reference documents. Relative paths are resolved from the workspace. Leave empty to disable references."
         },
         "ghostWriter.fileExtensions": {

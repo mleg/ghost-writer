@@ -147,6 +147,19 @@ function getOpenRouterUrl(config: vscode.WorkspaceConfiguration): string {
   return DEFAULTS.openrouterUrl;
 }
 
+function getOllamaUrl(config: vscode.WorkspaceConfiguration): string {
+  const configured = getString(config, "ollamaUrl", DEFAULTS.ollamaUrl).trim();
+  try {
+    const url = new URL(configured);
+    if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password) {
+      return url.toString().replace(/\/+$/, "");
+    }
+  } catch {
+    // Use the safe local default below.
+  }
+  return DEFAULTS.ollamaUrl;
+}
+
 // 安全な文字列配列取得
 function getStringArray(config: vscode.WorkspaceConfiguration, key: string, defaultValue: string[]): string[] {
   const raw = config.get(key);
@@ -242,7 +255,7 @@ export function getConfig(resource?: vscode.Uri): GhostWriterConfig {
   return {
     enabled: getBoolean(config, "enabled", DEFAULTS.enabled),
     provider,
-    ollamaUrl: getString(config, "ollamaUrl", DEFAULTS.ollamaUrl).replace(/\/+$/, ""),
+    ollamaUrl: getOllamaUrl(config),
     openrouterApiKey: "",
     openrouterUrl: getOpenRouterUrl(config),
     model: model,

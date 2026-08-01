@@ -14,10 +14,7 @@ interface CacheEntry {
 interface GenerationState {
   currentSuggestions: vscode.InlineCompletionItem[];
   currentIndex: number;
-  isGenerating: boolean;
   abortController: AbortController | null;
-  lastPrefix: string;
-  lastPosition: vscode.Position;
 }
 
 interface PendingSuggestion {
@@ -33,10 +30,7 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
   private state: GenerationState = {
     currentSuggestions: [],
     currentIndex: 0,
-    isGenerating: false,
-    abortController: null,
-    lastPrefix: "",
-    lastPosition: new vscode.Position(0, 0)
+    abortController: null
   };
   private cache = new Map<string, CacheEntry>();
   private cacheHits = 0;
@@ -86,6 +80,10 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
     }
 
     const currentGeneration = ++this.generation;
+    // Any new request invalidates the document snapshot used by the previous request,
+    // even when this invocation later exits through a local/debounce fast path.
+    this.cancelCurrentGeneration();
+    const documentVersion = document.version;
     const prefix = allText.slice(Math.max(0, offset - config.contextCharacters), offset);
     const suffix = allText.slice(offset, offset + Math.floor(config.contextCharacters / 2));
 
@@ -133,27 +131,21 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
     }
     this.cacheMisses++;
 
-    // 前回と同じ位置・プレフィックスならスキップ（重複防止）
-    if (this.state.lastPrefix === prefix && this.state.lastPosition.isEqual(position)) {
-      return this.state.currentSuggestions;
-    }
-
-    // 進行中の生成をキャンセル
-    this.cancelCurrentGeneration();
-
-    this.state.isGenerating = true;
-    this.state.lastPrefix = prefix;
-    this.state.lastPosition = position;
-    this.state.abortController = new AbortController();
+    const abortController = new AbortController();
+    this.state.abortController = abortController;
 
     try {
       if (config.debug) {
         this.output.appendLine(`[Debug] Requesting ${config.provider} model '${config.model}'`);
       }
       // 複数提案の生成
-      const suggestions = await this.generateSuggestions(config, prefix, suffix, document, position, this.state.abortController.signal, token);
+      const suggestions = await this.generateSuggestions(config, prefix, suffix, document, position, abortController.signal, token);
 
-      if (token.isCancellationRequested || currentGeneration !== this.generation) {
+      if (
+        token.isCancellationRequested ||
+        currentGeneration !== this.generation ||
+        document.version !== documentVersion
+      ) {
         return [];
       }
 
@@ -184,8 +176,11 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
       this.onGenerationError?.(message);
       return [];
     } finally {
-      this.state.isGenerating = false;
-      this.state.abortController = null;
+      // A cancelled request may finish after its replacement has started. It must
+      // never clear the replacement's controller.
+      if (this.state.abortController === abortController) {
+        this.state.abortController = null;
+      }
     }
   }
 
@@ -436,6 +431,8 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
 
   /** プロバイダ更新 (設定変更時) */
   updateProvider(newProvider: IProvider): void {
+    this.generation += 1;
+    this.cancelCurrentGeneration();
     this.client = newProvider;
     this.clearCache();
   }
