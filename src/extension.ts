@@ -95,7 +95,7 @@ async function rebuildIndex(showNotification = true): Promise<void> {
     return;
   }
 
-  statusBar.text = "$(sync~spin) Ghost Writer";
+  statusBar.text = "$(sync~spin) 👻 Ghost Writer";
   statusBar.show();
   try {
     await vscode.window.withProgress(
@@ -282,8 +282,8 @@ function updateStatus(): void {
     return;
   }
   statusBar.text = index?.fileCount
-    ? `$(edit) Ghost Writer \u00b7 ${index.fileCount}`
-    : "$(edit) Ghost Writer";
+    ? `👻 Ghost Writer \u00b7 ${index.fileCount}`
+    : "👻 Ghost Writer";
   statusBar.show();
 }
 
