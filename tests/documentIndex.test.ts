@@ -169,6 +169,20 @@ describe("documentIndex utilities", () => {
       expect(index.fileCount).toBe(1);
     });
 
+    it("should enforce the total index size limit", async () => {
+      await fs.writeFile(path.join(testDir, "first.txt"), "a".repeat(800));
+      await fs.writeFile(path.join(testDir, "second.txt"), "b".repeat(800));
+
+      await index.rebuild(testDir, {
+        extensions: [".txt"],
+        maxFiles: 10,
+        maxFileSizeBytes: 1_000,
+        maxTotalSizeBytes: 1_000
+      });
+
+      expect(index.fileCount).toBe(1);
+    });
+
     it("should return empty results for empty query", () => {
       expect(index.search("")).toEqual([]);
       expect(index.search("   ")).toEqual([]);

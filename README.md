@@ -84,6 +84,7 @@ Example workspace settings:
 | `ghostWriter.model` | `qwen2.5:7b` | Model name or OpenRouter model ID. |
 | `ghostWriter.styleDirectory` | empty | Folder of local reference documents. |
 | `ghostWriter.fileExtensions` | TXT, MD, and more | Reference file types to index. |
+| `ghostWriter.maxIndexSizeMB` | `100` | Maximum total size of documents held in the local index. |
 | `ghostWriter.contextCharacters` | `4000` | Nearby document context for LLM requests. |
 | `ghostWriter.maxSuggestionCharacters` | `500` | Maximum suggestion length. |
 | `ghostWriter.temperature` | `0.65` | Generation diversity. |
@@ -92,7 +93,7 @@ Example workspace settings:
 
 ## Privacy
 
-With the default Ollama provider, document context and reference excerpts are sent only to the configured local Ollama server. If you select OpenRouter, that content is sent to OpenRouter and the selected model provider.
+With the default Ollama provider, document context and reference excerpts are sent only to the configured local Ollama server. If you select OpenRouter, that content is sent to OpenRouter and the selected model provider. OpenRouter requests use the official HTTPS endpoint only; the API key is never sent to a workspace-configured URL.
 
 Use local Ollama, or leave the reference folder empty, when working with sensitive content. Ghost Writer packages are built from an allowlist: only the extension runtime, public documentation, license, and public artwork are included.
 

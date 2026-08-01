@@ -26,6 +26,7 @@ export interface GhostWriterConfig {
   fileExtensions: string[];
   maxReferenceFiles: number;
   maxFileSizeBytes: number;
+  maxIndexSizeBytes: number;
   contextCharacters: number;
   maxSuggestionCharacters: number;
   temperature: number;
@@ -100,6 +101,7 @@ const DEFAULTS = {
   fileExtensions: [".txt", ".md", ".markdown", ".rst", ".adoc", ".tex"] as string[],
   maxReferenceFiles: 300,
   maxFileSizeKB: 512,
+  maxIndexSizeMB: 100,
   contextCharacters: 4000,
   maxSuggestionCharacters: 500,
   temperature: 0.65,
@@ -126,6 +128,19 @@ function getNumber(config: vscode.WorkspaceConfiguration, key: string, defaultVa
 function getString(config: vscode.WorkspaceConfiguration, key: string, defaultValue: string): string {
   const raw = config.get(key);
   return typeof raw === "string" ? raw : defaultValue;
+}
+
+function getOpenRouterUrl(config: vscode.WorkspaceConfiguration): string {
+  const configured = getString(config, "openrouterUrl", DEFAULTS.openrouterUrl).trim();
+  try {
+    const url = new URL(configured);
+    if (url.protocol === "https:" && url.hostname === "openrouter.ai") {
+      return url.toString().replace(/\/+$/, "");
+    }
+  } catch {
+    // Use the trusted default below.
+  }
+  return DEFAULTS.openrouterUrl;
 }
 
 // 安全な文字列配列取得
@@ -187,6 +202,8 @@ export function getConfig(resource?: vscode.Uri): GhostWriterConfig {
   // オーバーフロー防止: Number.MAX_SAFE_INTEGER / 1024 以上なら上限クリップ
   const safeMaxFileSizeKB = Math.min(maxFileSizeKB, Number.MAX_SAFE_INTEGER / 1024);
   const maxFileSizeBytes = safeMaxFileSizeKB * 1024;
+  const maxIndexSizeMB = getNumber(config, "maxIndexSizeMB", DEFAULTS.maxIndexSizeMB, 1, 1024);
+  const maxIndexSizeBytes = maxIndexSizeMB * 1024 * 1024;
 
   const contextCharacters = getNumber(config, "contextCharacters", DEFAULTS.contextCharacters, 200, 30000);
   const maxSuggestionCharacters = getNumber(config, "maxSuggestionCharacters", DEFAULTS.maxSuggestionCharacters, 20, 4000);
@@ -217,13 +234,14 @@ export function getConfig(resource?: vscode.Uri): GhostWriterConfig {
     provider,
     ollamaUrl: getString(config, "ollamaUrl", DEFAULTS.ollamaUrl).replace(/\/+$/, ""),
     openrouterApiKey: "",
-    openrouterUrl: getString(config, "openrouterUrl", DEFAULTS.openrouterUrl).replace(/\/+$/, ""),
+    openrouterUrl: getOpenRouterUrl(config),
     model: model,
     languageIds,
     styleDirectory: getString(config, "styleDirectory", DEFAULTS.styleDirectory).trim(),
     fileExtensions,
     maxReferenceFiles,
     maxFileSizeBytes,
+    maxIndexSizeBytes,
     contextCharacters,
     maxSuggestionCharacters: activePersona.maxSuggestionCharacters ?? maxSuggestionCharacters,
     temperature: activePersona.temperature ?? temperature,

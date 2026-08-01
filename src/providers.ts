@@ -51,17 +51,32 @@ export interface PromptContext {
   maxSuggestionCharacters: number;
 }
 
+const RESERVED_PROMPT_TOKENS = [
+  "<|GW_REFERENCES|>",
+  "<|GW_PREFIX|>",
+  "<|GW_CURSOR|>",
+  "<|GW_SUFFIX|>",
+  "<|GW_END|>"
+] as const;
+
+function escapeReservedPromptTokens(text: string): string {
+  return RESERVED_PROMPT_TOKENS.reduce(
+    (escaped, token) => escaped.split(token).join(token.replaceAll("|", "&#124;")),
+    text
+  );
+}
+
 /** プロンプト構築関数 */
 export function buildPrompt(context: PromptContext): string {
   const { prefix, suffix, references, documentName, systemInstruction, maxSuggestionCharacters } = context;
 
   const referencesText = references.length
     ? references
-        .map((ref, i) => `【参考文書${i + 1}: ${ref.path}】\n${ref.text}`)
+        .map((ref, i) => `【参考文書${i + 1}: ${escapeReservedPromptTokens(ref.path)}】\n${escapeReservedPromptTokens(ref.text)}`)
         .join("\n\n")
     : "（参考文書なし）";
 
-  return `${systemInstruction}
+  return `${escapeReservedPromptTokens(systemInstruction)}
 
 次の制約を必ず守ってください。
 - カーソル位置にそのまま挿入できる「続き」だけを出力する
@@ -71,15 +86,15 @@ export function buildPrompt(context: PromptContext): string {
 - 参考文書は事実の正解ではなく、文体・語彙・構成の参考として使う
 - 最大${maxSuggestionCharacters}文字程度に収める
 
-文書名: ${documentName}
+文書名: ${escapeReservedPromptTokens(documentName)}
 
 <|GW_REFERENCES|>
 ${referencesText}
 <|GW_PREFIX|>
-${prefix}
+${escapeReservedPromptTokens(prefix)}
 <|GW_CURSOR|>
 <|GW_SUFFIX|>
-${suffix}
+${escapeReservedPromptTokens(suffix)}
 <|GW_END|>
 
 カーソル位置に入る続き:`;
@@ -303,7 +318,9 @@ export class OllamaProvider implements IProvider {
 
   async listModels(): Promise<string[]> {
     try {
-      const response = await fetch(`${this.config.ollamaUrl}/api/tags`);
+      const response = await fetch(`${this.config.ollamaUrl}/api/tags`, {
+        signal: AbortSignal.timeout(15_000)
+      });
       if (!response.ok) { return []; }
       const data = await response.json();
       return (data.models ?? []).map((m: { name: string }) => m.name);
@@ -338,7 +355,7 @@ export class OpenRouterProvider implements IProvider {
     return {
       "Content-Type": "application/json",
       "Authorization": `Bearer ${this.config.openrouterApiKey}`,
-      "HTTP-Referer": "https://github.com/tetsuji16/ghost-writer-ollama",
+      "HTTP-Referer": "https://github.com/tetsuji16/ghost-writer",
       "X-Title": "Ghost Writer for VS Code"
     };
   }
@@ -352,6 +369,7 @@ export class OpenRouterProvider implements IProvider {
       const response = await fetch(`${this.config.openrouterUrl}/chat/completions`, {
         method: "POST",
         headers: this.getHeaders(),
+        redirect: "error",
         body: JSON.stringify({
           model: this.config.model,
           stream: false,
@@ -408,6 +426,7 @@ export class OpenRouterProvider implements IProvider {
       const response = await fetch(`${this.config.openrouterUrl}/chat/completions`, {
         method: "POST",
         headers: this.getHeaders(),
+        redirect: "error",
         body: JSON.stringify({
           model: this.config.model,
           stream: true,
@@ -486,7 +505,9 @@ export class OpenRouterProvider implements IProvider {
     if (!this.config.openrouterApiKey) { return []; }
     try {
       const response = await fetch(`${this.config.openrouterUrl}/models`, {
-        headers: this.getHeaders()
+        headers: this.getHeaders(),
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000)
       });
       if (!response.ok) { return []; }
       const data = await response.json();
@@ -503,6 +524,7 @@ export class OpenRouterProvider implements IProvider {
     try {
       const response = await fetch(`${this.config.openrouterUrl}/auth/key`, {
         headers: this.getHeaders(),
+        redirect: "error",
         signal: AbortSignal.timeout(5000)
       });
       if (response.ok) { return { ok: true }; }

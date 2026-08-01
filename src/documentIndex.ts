@@ -5,6 +5,7 @@ export interface IndexOptions {
   extensions: string[];
   maxFiles: number;
   maxFileSizeBytes: number;
+  maxTotalSizeBytes?: number;
   chunkCharacters?: number;
 }
 
@@ -85,11 +86,13 @@ export class DocumentIndex {
     const newWords = new Map<string, IndexedWord>();
     let indexedFiles = 0;
     let chunkOffset = 0;
+    let indexedBytes = 0;
+    const maxTotalSizeBytes = options.maxTotalSizeBytes ?? 100 * 1024 * 1024;
 
     for (const file of files) {
       // fs.stat で事前サイズチェック (巨大ファイル読み込み回避)
       const stat = await fs.stat(file).catch(() => undefined);
-      if (!stat?.isFile() || stat.size > options.maxFileSizeBytes) {
+      if (!stat?.isFile() || stat.size > options.maxFileSizeBytes || indexedBytes + stat.size > maxTotalSizeBytes) {
         continue;
       }
       const text = await fs.readFile(file, "utf8").catch(() => "");
@@ -97,6 +100,7 @@ export class DocumentIndex {
         continue;
       }
       indexedFiles += 1;
+      indexedBytes += stat.size;
       const relativePath = path.relative(root, file);
       const normalizedText = normalizeText(text);
       addWords(normalizedText, newWords);

@@ -78,9 +78,11 @@
 
 主な設定は `ghostWriter.provider`、`ghostWriter.model`、`ghostWriter.styleDirectory`、`ghostWriter.contextCharacters`、`ghostWriter.maxSuggestionCharacters`、`ghostWriter.temperature`、`ghostWriter.debounceMs` です。
 
+参照文書の合計インデックス上限は `ghostWriter.maxIndexSizeMB`（既定値100MB）で設定できます。
+
 ## プライバシー
 
-既定のOllamaでは、文書の周辺文脈と参照文書の抜粋は設定済みのローカルOllamaサーバーだけへ送られます。OpenRouterを選ぶ場合は、それらがOpenRouterと選択したモデル提供元へ送信されます。
+既定のOllamaでは、文書の周辺文脈と参照文書の抜粋は設定済みのローカルOllamaサーバーだけへ送られます。OpenRouterを選ぶ場合は、それらがOpenRouterと選択したモデル提供元へ送信されます。OpenRouterのAPIキーは公式HTTPSエンドポイントだけへ送信し、ワークスペース設定で指定されたURLには送信しません。
 
 機密性の高い文章ではローカルOllamaを利用するか、参照フォルダーを空欄にしてください。配布パッケージは許可リスト方式で作られ、実行ファイル、公開ドキュメント、ライセンス、公開画像だけを含みます。
 

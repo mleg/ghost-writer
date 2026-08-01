@@ -63,7 +63,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           event.affectsConfiguration("ghostWriter.styleDirectory") ||
           event.affectsConfiguration("ghostWriter.fileExtensions") ||
           event.affectsConfiguration("ghostWriter.maxReferenceFiles") ||
-          event.affectsConfiguration("ghostWriter.maxFileSizeKB")
+          event.affectsConfiguration("ghostWriter.maxFileSizeKB") ||
+          event.affectsConfiguration("ghostWriter.maxIndexSizeMB")
         ) {
           await rebuildIndex(false);
         }
@@ -161,7 +162,8 @@ async function rebuildIndex(showNotification = true): Promise<void> {
       () => index.rebuild(directory, {
         extensions: config.fileExtensions,
         maxFiles: config.maxReferenceFiles,
-        maxFileSizeBytes: config.maxFileSizeBytes
+        maxFileSizeBytes: config.maxFileSizeBytes,
+        maxTotalSizeBytes: config.maxIndexSizeBytes
       })
     );
     completionProvider?.clearCache();
