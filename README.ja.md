@@ -41,6 +41,8 @@
 
 別PC上のOllamaを使う場合は、**Ghost Writer: Ollama URL** に `http://192.168.1.50:11434` のようなLAN内URLを指定します。OpenRouterを使う場合は、プロバイダーを `openrouter` に切り替え、**Ghost Writer: Set OpenRouter API Key** を実行してから **Ghost Writer: Model** にOpenRouterのモデルIDを指定します。
 
+一連の設定は **Ghost Writer: Select AI Provider** から行えます。OpenRouterを選ぶと、直ちにパスワード形式のAPIキー入力欄が開き、キーはVS Codeの秘密ストレージだけに保存されます。
+
 ## 補完の流れ
 
 1. 参照フォルダーから作ったローカル辞書を検索します。
@@ -56,6 +58,7 @@
 - **Ghost Writer: Select Reference Folder** — 文体の参考にするフォルダーを選択
 - **Ghost Writer: Refresh Reference Documents** — 参照文書を再索引化
 - **Ghost Writer: Set OpenRouter API Key** — APIキーを秘密ストレージへ保存
+- **Ghost Writer: Select AI Provider** — OllamaまたはOpenRouterを選択して、次の設定へ進む
 - **Ghost Writer: Show Output** — 診断ログを表示
 
 ## 設定例

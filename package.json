@@ -2,7 +2,7 @@
   "name": "ghost-writer-ollama",
   "displayName": "Ghost Writer: Tab Writing",
   "description": "LLM-powered inline text completion for writing in VS Code. Predict the next words and accept them with Tab.",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "publisher": "tetsuji16",
   "license": "MIT",
   "engines": {
@@ -51,6 +51,7 @@
     "onCommand:ghostWriter.refreshStyleIndex",
     "onCommand:ghostWriter.selectStyleDirectory",
     "onCommand:ghostWriter.openSettings",
+    "onCommand:ghostWriter.configureProvider",
     "onCommand:ghostWriter.setOpenRouterApiKey",
     "onCommand:ghostWriter.clearOpenRouterApiKey"
   ],
@@ -75,6 +76,10 @@
       {
         "command": "ghostWriter.openSettings",
         "title": "Ghost Writer: Open Settings"
+      },
+      {
+        "command": "ghostWriter.configureProvider",
+        "title": "Ghost Writer: Select AI Provider"
       },
       {
         "command": "ghostWriter.setOpenRouterApiKey",
@@ -197,7 +202,7 @@
         "ghostWriter.openrouterUrl": {
           "type": "string",
           "default": "https://openrouter.ai/api/v1",
-          "description": "Base URL for the OpenRouter API."
+          "description": "Base URL for the OpenRouter API. Run 'Ghost Writer: Set OpenRouter API Key' from the Command Palette to save the key securely."
         },
         "ghostWriter.triggerKind": {
           "type": "string",

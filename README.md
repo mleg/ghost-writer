@@ -41,6 +41,8 @@ Set `Ghost Writer: Model` if you use a model with a different name.
 
 For an Ollama server on another PC, set **Ghost Writer: Ollama URL** to a full LAN URL such as `http://192.168.1.50:11434`. For OpenRouter, select `openrouter`, run **Ghost Writer: Set OpenRouter API Key**, then set **Ghost Writer: Model** to an OpenRouter model ID.
 
+To set up a provider in one flow, run **Ghost Writer: Select AI Provider**. Choosing OpenRouter immediately opens a password field for its API key; the key is saved only in VS Code Secret Storage.
+
 ## How completion works
 
 1. Ghost Writer checks the local dictionary created from your reference folder.
@@ -56,6 +58,7 @@ The reference folder is read only when Ghost Writer starts or when you run **Gho
 - **Ghost Writer: Select Reference Folder** — Choose documents to use as local writing references.
 - **Ghost Writer: Refresh Reference Documents** — Rebuild the local index after editing reference files.
 - **Ghost Writer: Set OpenRouter API Key** — Store a key in VS Code Secret Storage.
+- **Ghost Writer: Select AI Provider** — Choose Ollama or OpenRouter and open the next setup step.
 - **Ghost Writer: Show Output** — Open diagnostic logs.
 
 ## Configuration

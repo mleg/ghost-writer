@@ -23,11 +23,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   completionProvider = new WritingCompletionProvider(currentProvider, index, output, getConfig);
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
   statusBar.command = {
-    command: "workbench.action.openSettings",
-    title: "Ghost Writer: Open Settings",
-    arguments: ["@ext:tetsuji16.ghost-writer-ollama"]
+    command: "ghostWriter.configureProvider",
+    title: "Ghost Writer: Select AI Provider"
   };
-  statusBar.tooltip = "Ghost Writer: Open Settings";
+  statusBar.tooltip = "Ghost Writer: Select AI Provider";
   context.subscriptions.push(output, statusBar);
 
   // 対象言語の判定はプロバイダ内で行う。設定変更後も再起動不要で反映できる。
@@ -42,6 +41,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ghostWriter.selectStyleDirectory", () => selectStyleDirectory()),
     vscode.commands.registerCommand("ghostWriter.showOutput", () => output.show()),
     vscode.commands.registerCommand("ghostWriter.openSettings", () => openSettings()),
+    vscode.commands.registerCommand("ghostWriter.configureProvider", () => configureProvider()),
     vscode.commands.registerCommand("ghostWriter.setOpenRouterApiKey", () => setOpenRouterApiKey()),
     vscode.commands.registerCommand("ghostWriter.clearOpenRouterApiKey", () => clearOpenRouterApiKey()),
     vscode.workspace.onDidChangeConfiguration(async (event) => {
@@ -160,6 +160,48 @@ async function openSettings(): Promise<void> {
   );
 }
 
+async function configureProvider(): Promise<void> {
+  const resource = vscode.window.activeTextEditor?.document.uri;
+  const config = getConfig(resource);
+  const selection = await vscode.window.showQuickPick([
+    {
+      label: "$(server) Ollama",
+      description: "Local or LAN-hosted Ollama model",
+      detail: "Set an Ollama URL and model name",
+      provider: "ollama" as const
+    },
+    {
+      label: "$(globe) OpenRouter",
+      description: "OpenRouter-hosted model",
+      detail: "Requires an OpenRouter API key",
+      provider: "openrouter" as const
+    }
+  ], {
+    title: "Ghost Writer: Select AI Provider",
+    placeHolder: `Current provider: ${providerLabel(config.provider)}`
+  });
+  if (!selection) {
+    return;
+  }
+
+  await vscode.workspace
+    .getConfiguration("ghostWriter", resource)
+    .update("provider", selection.provider, vscode.ConfigurationTarget.Global);
+
+  if (selection.provider === "openrouter") {
+    await setOpenRouterApiKey();
+    return;
+  }
+
+  const action = await vscode.window.showInformationMessage(
+    "Ghost Writer now uses Ollama.",
+    "Open Settings"
+  );
+  if (action === "Open Settings") {
+    await openSettings();
+  }
+}
+
 async function generateAtCursor(): Promise<void> {
   if (!currentProvider) {
     void vscode.window.showErrorMessage("プロバイダが初期化されていません。");
@@ -268,10 +310,16 @@ function updateStatus(): void {
     statusBar.hide();
     return;
   }
+  const provider = providerLabel(config.provider);
   statusBar.text = index?.fileCount
-    ? `👻 Ghost Writer \u00b7 ${index.fileCount}`
-    : "👻 Ghost Writer";
+    ? `👻 Ghost Writer \u00b7 ${provider} \u00b7 ${index.fileCount}`
+    : `👻 Ghost Writer \u00b7 ${provider}`;
+  statusBar.tooltip = `Ghost Writer: ${provider} — Select AI Provider`;
   statusBar.show();
+}
+
+function providerLabel(provider: "ollama" | "openrouter"): string {
+  return provider === "openrouter" ? "OpenRouter" : "Ollama";
 }
 
 function isWithin(candidate: string, parent: string): boolean {
