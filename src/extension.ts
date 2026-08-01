@@ -32,10 +32,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
   statusBar.command = {
-    command: "ghostWriter.configureProvider",
-    title: "Ghost Writer: Select AI Provider"
+    command: "ghostWriter.openControlCenter",
+    title: "Ghost Writer: Open Control Center"
   };
-  statusBar.tooltip = "Ghost Writer: Select AI Provider";
+  statusBar.tooltip = "Ghost Writer: Open Control Center";
   context.subscriptions.push(output, statusBar);
 
   // 対象言語の判定はプロバイダ内で行う。設定変更後も再起動不要で反映できる。
@@ -52,6 +52,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ghostWriter.openSettings", () => openSettings()),
     vscode.commands.registerCommand("ghostWriter.selectModel", () => selectModel()),
     vscode.commands.registerCommand("ghostWriter.configureProvider", () => configureProvider()),
+    vscode.commands.registerCommand("ghostWriter.openControlCenter", () => openControlCenter()),
     vscode.commands.registerCommand("ghostWriter.testConnection", () => testConnection()),
     vscode.commands.registerCommand("ghostWriter.setOpenRouterApiKey", () => setOpenRouterApiKey()),
     vscode.commands.registerCommand("ghostWriter.clearOpenRouterApiKey", () => clearOpenRouterApiKey()),
@@ -218,6 +219,77 @@ async function selectModel(): Promise<void> {
   await selectModelForCurrentProvider(false);
 }
 
+type ControlCenterAction = "provider" | "model" | "diagnostics" | "references" | "settings";
+
+interface ControlCenterItem extends vscode.QuickPickItem {
+  action?: ControlCenterAction;
+  kind?: vscode.QuickPickItemKind;
+}
+
+async function openControlCenter(): Promise<void> {
+  const config = await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri);
+  const provider = providerLabel(config.provider);
+  const choice = await vscode.window.showQuickPick<ControlCenterItem>([
+    { label: "Current setup", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: `$(check) ${provider}`,
+      description: config.model,
+      detail: "Current provider and model",
+      action: "model"
+    },
+    { label: "Configuration", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: "$(plug) Change AI Provider",
+      description: `${provider} is selected`,
+      detail: "Switch between Ollama and OpenRouter",
+      action: "provider"
+    },
+    {
+      label: "$(symbol-class) Choose Model",
+      description: config.model,
+      detail: `Browse models available from ${provider}`,
+      action: "model"
+    },
+    {
+      label: "$(debug-start) Test Connection",
+      detail: "Check the configured provider without sending document text",
+      action: "diagnostics"
+    },
+    { label: "Writing references", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: "$(folder-opened) Select Reference Folder",
+      detail: "Use local documents for style retrieval and dictionary completions",
+      action: "references"
+    },
+    {
+      label: "$(settings-gear) Open Extension Settings",
+      detail: "Open advanced Ghost Writer settings",
+      action: "settings"
+    }
+  ], {
+    title: "Ghost Writer",
+    placeHolder: "Choose an action"
+  });
+
+  switch (choice?.action) {
+    case "provider":
+      await configureProvider();
+      break;
+    case "model":
+      await selectModel();
+      break;
+    case "diagnostics":
+      await testConnection();
+      break;
+    case "references":
+      await selectStyleDirectory();
+      break;
+    case "settings":
+      await openSettings();
+      break;
+  }
+}
+
 async function testConnection(): Promise<void> {
   const resource = vscode.window.activeTextEditor?.document.uri;
   const config = await getRuntimeConfig(resource);
@@ -271,7 +343,7 @@ async function configureProvider(): Promise<void> {
         provider: "openrouter" as const
       }
     ], {
-      title: "Ghost Writer Setup (1/2)",
+      title: "Ghost Writer: Change AI Provider (1/2)",
       placeHolder: "Select the AI provider for writing completions"
     });
     if (!selection) {
