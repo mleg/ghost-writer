@@ -33,6 +33,7 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
   private cache = new Map<string, CacheEntry>();
   private cacheHits = 0;
   private cacheMisses = 0;
+  private debouncedDocumentVersions = new Map<string, number>();
 
   constructor(
     private client: IProvider,
@@ -84,9 +85,10 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
       return suggestions;
     }
 
-    // LLMを呼ぶ場合だけデバウンスする。ローカル辞書補完は入力直後に表示できる。
-    if (config.triggerKind === "debounce" && config.debounceMs > 0) {
-      await this.delay(config.debounceMs, token);
+    // debounceモードはextension側のタイマーから明示的に起動する。
+    // ここで待機すると、VS Codeが要求をキャンセルして候補が出ないことがある。
+    if (config.triggerKind === "debounce" && !this.consumeDebouncedDocumentVersion(document)) {
+      return [];
     }
     if (token.isCancellationRequested || currentGeneration !== this.generation) {
       return [];
@@ -321,14 +323,17 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
     }
   }
 
-  private delay(ms: number, token: vscode.CancellationToken): Promise<void> {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(), ms);
-      token.onCancellationRequested(() => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
+  markDebouncedDocumentReady(document: vscode.TextDocument): void {
+    this.debouncedDocumentVersions.set(document.uri.toString(), document.version);
+  }
+
+  private consumeDebouncedDocumentVersion(document: vscode.TextDocument): boolean {
+    const key = document.uri.toString();
+    if (this.debouncedDocumentVersions.get(key) !== document.version) {
+      return false;
+    }
+    this.debouncedDocumentVersions.delete(key);
+    return true;
   }
 
   /** キャッシュクリア */

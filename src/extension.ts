@@ -13,6 +13,7 @@ let completionProvider: WritingCompletionProvider;
 let secrets: vscode.SecretStorage;
 let openRouterKeyPromptInProgress = false;
 let completionErrorNotificationVisible = false;
+const inlineDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 // rebuildIndex 多重実行防止用ミューテックス
 let rebuildLock = false;
 
@@ -79,7 +80,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           }
         }
       }
-    })
+    }),
+    vscode.workspace.onDidChangeTextDocument((event) => scheduleInlineCompletion(event.document))
   );
 
   updateStatus();
@@ -88,7 +90,43 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 }
 
 export function deactivate(): void {
+  for (const timer of inlineDebounceTimers.values()) {
+    clearTimeout(timer);
+  }
+  inlineDebounceTimers.clear();
   index?.clear();
+}
+
+function scheduleInlineCompletion(document: vscode.TextDocument): void {
+  const config = getConfig(document.uri);
+  if (!config.enabled || config.triggerKind !== "debounce" || !config.languageIds.includes(document.languageId)) {
+    return;
+  }
+
+  const key = document.uri.toString();
+  const previousTimer = inlineDebounceTimers.get(key);
+  if (previousTimer) {
+    clearTimeout(previousTimer);
+  }
+
+  const requestedVersion = document.version;
+  const timer = setTimeout(() => {
+    inlineDebounceTimers.delete(key);
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.toString() !== key || editor.document.version !== requestedVersion) {
+      return;
+    }
+    const inlineSuggestionsEnabled = vscode.workspace
+      .getConfiguration("editor", document.uri)
+      .get<boolean>("inlineSuggest.enabled", true);
+    if (!inlineSuggestionsEnabled) {
+      output.appendLine("[Completion] VS Code inline suggestions are disabled (editor.inlineSuggest.enabled).");
+      return;
+    }
+    completionProvider.markDebouncedDocumentReady(document);
+    void vscode.commands.executeCommand("editor.action.inlineSuggest.trigger");
+  }, config.debounceMs);
+  inlineDebounceTimers.set(key, timer);
 }
 
 async function rebuildIndex(showNotification = true): Promise<void> {
