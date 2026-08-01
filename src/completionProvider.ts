@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { GhostWriterConfig } from "./config";
 import { DocumentIndex } from "./documentIndex";
 import { IProvider, GenerateOptions, GenerateResult, PromptContext, buildPrompt, estimateMaxTokens } from "./providers";
+import { splitSuggestion } from "./suggestionChunks";
 
 /** キャッシュエントリ */
 interface CacheEntry {
@@ -19,6 +20,13 @@ interface GenerationState {
   lastPosition: vscode.Position;
 }
 
+interface PendingSuggestion {
+  documentUri: string;
+  expectedOffset: number;
+  expectedTextBeforeCursor: string;
+  chunks: string[];
+}
+
 export class WritingCompletionProvider implements vscode.InlineCompletionItemProvider {
   private generation = 0;
   private provider: IProvider | null = null;
@@ -34,6 +42,7 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
   private cacheHits = 0;
   private cacheMisses = 0;
   private debouncedDocumentVersions = new Map<string, number>();
+  private pendingSuggestion: PendingSuggestion | undefined;
 
   constructor(
     private client: IProvider,
@@ -55,15 +64,23 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
       return [];
     }
 
+    const offset = document.offsetAt(position);
+    const allText = document.getText();
+    const pendingChunk = this.takePendingSuggestion(document, position, allText, offset);
+    if (pendingChunk) {
+      const suggestion = new vscode.InlineCompletionItem(pendingChunk, new vscode.Range(position, position));
+      this.state.currentSuggestions = [suggestion];
+      this.state.currentIndex = 0;
+      this.output.appendLine("[Completion] Offering the next pre-generated continuation.");
+      return [suggestion];
+    }
+
     // トリガー種別に応じたフィルタリング
     if (!this.shouldTrigger(config, document, position, context)) {
       return [];
     }
 
     const currentGeneration = ++this.generation;
-
-    const offset = document.offsetAt(position);
-    const allText = document.getText();
     const prefix = allText.slice(Math.max(0, offset - config.contextCharacters), offset);
     const suffix = allText.slice(offset, offset + Math.floor(config.contextCharacters / 2));
 
@@ -245,8 +262,14 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
       result = await this.client.generate(options);
 
       if (result.text && result.text.trim().length > 0) {
+        const chunks = splitSuggestion(result.text, config.inlineSuggestionCharacters);
+        const firstChunk = chunks.shift();
+        if (!firstChunk) {
+          continue;
+        }
+        this.queueRemainingSuggestion(document, position, firstChunk, chunks);
         const range = new vscode.Range(position, position);
-        const item = new vscode.InlineCompletionItem(result.text, range);
+        const item = new vscode.InlineCompletionItem(firstChunk, range);
         suggestions.push(item);
       }
 
@@ -327,6 +350,63 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
     this.debouncedDocumentVersions.set(document.uri.toString(), document.version);
   }
 
+  hasPendingSuggestion(document: vscode.TextDocument): boolean {
+    return this.pendingSuggestion?.documentUri === document.uri.toString();
+  }
+
+  private queueRemainingSuggestion(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    firstChunk: string,
+    chunks: string[]
+  ): void {
+    if (chunks.length === 0) {
+      this.pendingSuggestion = undefined;
+      return;
+    }
+    const offset = document.offsetAt(position);
+    const beforeCursor = document.getText().slice(Math.max(0, offset - 240), offset);
+    this.pendingSuggestion = {
+      documentUri: document.uri.toString(),
+      expectedOffset: offset + firstChunk.length,
+      expectedTextBeforeCursor: `${beforeCursor}${firstChunk}`,
+      chunks
+    };
+  }
+
+  private takePendingSuggestion(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    allText: string,
+    offset: number
+  ): string | undefined {
+    const pending = this.pendingSuggestion;
+    if (!pending) {
+      return undefined;
+    }
+    const beforeCursor = allText.slice(Math.max(0, offset - pending.expectedTextBeforeCursor.length), offset);
+    if (
+      pending.documentUri !== document.uri.toString() ||
+      pending.expectedOffset !== offset ||
+      pending.expectedTextBeforeCursor !== beforeCursor
+    ) {
+      this.pendingSuggestion = undefined;
+      return undefined;
+    }
+
+    const chunk = pending.chunks.shift();
+    if (!chunk) {
+      this.pendingSuggestion = undefined;
+      return undefined;
+    }
+    pending.expectedOffset += chunk.length;
+    pending.expectedTextBeforeCursor = `${pending.expectedTextBeforeCursor}${chunk}`.slice(-240);
+    if (pending.chunks.length === 0) {
+      this.pendingSuggestion = undefined;
+    }
+    return chunk;
+  }
+
   private consumeDebouncedDocumentVersion(document: vscode.TextDocument): boolean {
     const key = document.uri.toString();
     if (this.debouncedDocumentVersions.get(key) !== document.version) {
@@ -341,6 +421,7 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
     this.cache.clear();
     this.cacheHits = 0;
     this.cacheMisses = 0;
+    this.pendingSuggestion = undefined;
   }
 
   /** 統計取得 */

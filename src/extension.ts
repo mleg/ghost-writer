@@ -111,6 +111,7 @@ function scheduleInlineCompletion(document: vscode.TextDocument): void {
   }
 
   const requestedVersion = document.version;
+  const delay = completionProvider.hasPendingSuggestion(document) ? 0 : config.debounceMs;
   const timer = setTimeout(() => {
     inlineDebounceTimers.delete(key);
     const editor = vscode.window.activeTextEditor;
@@ -126,7 +127,7 @@ function scheduleInlineCompletion(document: vscode.TextDocument): void {
     }
     completionProvider.markDebouncedDocumentReady(document);
     void vscode.commands.executeCommand("editor.action.inlineSuggest.trigger");
-  }, config.debounceMs);
+  }, delay);
   inlineDebounceTimers.set(key, timer);
 }
 

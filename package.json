@@ -2,7 +2,7 @@
   "name": "ghost-writer-ollama",
   "displayName": "Ghost Writer: Tab Writing",
   "description": "LLM-powered inline text completion for writing in VS Code. Predict the next words and accept them with Tab.",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "publisher": "tetsuji16",
   "license": "MIT",
   "engines": {
@@ -185,6 +185,13 @@
           "minimum": 20,
           "maximum": 4000,
           "description": "Maximum number of characters in a suggestion."
+        },
+        "ghostWriter.inlineSuggestionCharacters": {
+          "type": "number",
+          "default": 80,
+          "minimum": 20,
+          "maximum": 500,
+          "description": "Maximum characters shown in each LLM inline-suggestion step. The remaining generated text is offered after Tab is accepted."
         },
         "ghostWriter.temperature": {
           "type": "number",

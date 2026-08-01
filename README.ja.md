@@ -76,7 +76,7 @@
 }
 ```
 
-主な設定は `ghostWriter.provider`、`ghostWriter.model`、`ghostWriter.styleDirectory`、`ghostWriter.contextCharacters`、`ghostWriter.maxSuggestionCharacters`、`ghostWriter.temperature`、`ghostWriter.debounceMs` です。
+主な設定は `ghostWriter.provider`、`ghostWriter.model`、`ghostWriter.styleDirectory`、`ghostWriter.contextCharacters`、`ghostWriter.maxSuggestionCharacters`、`ghostWriter.inlineSuggestionCharacters`、`ghostWriter.temperature`、`ghostWriter.debounceMs` です。`inlineSuggestionCharacters` の既定値は80文字で、Tab採用後には既に生成された残りを次の候補として表示します。
 
 参照文書の合計インデックス上限は `ghostWriter.maxIndexSizeMB`（既定値100MB）で設定できます。
 

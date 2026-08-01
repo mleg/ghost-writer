@@ -29,6 +29,7 @@ export interface GhostWriterConfig {
   maxIndexSizeBytes: number;
   contextCharacters: number;
   maxSuggestionCharacters: number;
+  inlineSuggestionCharacters: number;
   temperature: number;
   debounceMs: number;
   systemInstruction: string;
@@ -104,6 +105,7 @@ const DEFAULTS = {
   maxIndexSizeMB: 100,
   contextCharacters: 4000,
   maxSuggestionCharacters: 500,
+  inlineSuggestionCharacters: 80,
   temperature: 0.65,
   debounceMs: 650,
   systemInstruction: "あなたは文書執筆を補助するゴーストライターです。直前の文章の言語、文体、語調、視点、書式を保って自然な続きを書いてください。",
@@ -207,6 +209,7 @@ export function getConfig(resource?: vscode.Uri): GhostWriterConfig {
 
   const contextCharacters = getNumber(config, "contextCharacters", DEFAULTS.contextCharacters, 200, 30000);
   const maxSuggestionCharacters = getNumber(config, "maxSuggestionCharacters", DEFAULTS.maxSuggestionCharacters, 20, 4000);
+  const inlineSuggestionCharacters = getNumber(config, "inlineSuggestionCharacters", DEFAULTS.inlineSuggestionCharacters, 20, 500);
   const temperature = getNumber(config, "temperature", DEFAULTS.temperature, 0, 2);
   const debounceMs = getNumber(config, "debounceMs", DEFAULTS.debounceMs, 0, 5000);
   const maxReferenceFiles = getNumber(config, "maxReferenceFiles", DEFAULTS.maxReferenceFiles, 1, 5000);
@@ -244,6 +247,7 @@ export function getConfig(resource?: vscode.Uri): GhostWriterConfig {
     maxIndexSizeBytes,
     contextCharacters,
     maxSuggestionCharacters: activePersona.maxSuggestionCharacters ?? maxSuggestionCharacters,
+    inlineSuggestionCharacters,
     temperature: activePersona.temperature ?? temperature,
     debounceMs,
     systemInstruction: activePersona.id === "default"

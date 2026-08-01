@@ -87,6 +87,7 @@ Example workspace settings:
 | `ghostWriter.maxIndexSizeMB` | `100` | Maximum total size of documents held in the local index. |
 | `ghostWriter.contextCharacters` | `4000` | Nearby document context for LLM requests. |
 | `ghostWriter.maxSuggestionCharacters` | `500` | Maximum suggestion length. |
+| `ghostWriter.inlineSuggestionCharacters` | `80` | Characters shown per LLM Tab-completion step. |
 | `ghostWriter.temperature` | `0.65` | Generation diversity. |
 | `ghostWriter.debounceMs` | `650` | Delay after typing stops. |
 | `ghostWriter.activePersonaId` | `default` | Writing persona to use. |
