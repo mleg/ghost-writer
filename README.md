@@ -1,4 +1,4 @@
-# Ghost Writer
+# Ghost Writer: Tab Writing
 
 ![Banner](assets/images/banner.png)
 

@@ -1,6 +1,6 @@
 {
   "name": "ghost-writer-ollama",
-  "displayName": "Ghost Writer",
+  "displayName": "Ghost Writer: Tab Writing",
   "description": "LLMが次の文章を予測。Tabで採用できる、文書作成のためのVS Codeインライン補完。",
   "version": "0.1.0",
   "publisher": "tetsuji16",

@@ -1,4 +1,4 @@
-# Ghost Writer — Marketplace introduction
+# Ghost Writer: Tab Writing — Marketplace introduction
 
 文章の続きを、書きたい流れのままに。
 
