@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { GhostWriterConfig } from "./config";
+import { GhostWriterConfig, isPredictionEnabledForDocument } from "./config";
 import { DocumentIndex } from "./documentIndex";
 import { IProvider, GenerateOptions, GenerateResult, PromptContext, buildPrompt, estimateMaxTokens } from "./providers";
 import { splitSuggestion } from "./suggestionChunks";
@@ -49,7 +49,8 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
     private readonly index: DocumentIndex,
     private readonly output: vscode.OutputChannel,
     private readonly getConfig: (resource?: vscode.Uri) => GhostWriterConfig,
-    private readonly onGenerationError?: (message: string) => void
+    private readonly onGenerationError?: (message: string) => void,
+    private readonly isTemporarilyPaused: () => boolean = () => false
   ) {}
 
   async provideInlineCompletionItems(
@@ -60,7 +61,11 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
   ): Promise<vscode.InlineCompletionItem[]> {
     const config = this.getConfig(document.uri);
 
-    if (!config.enabled || !config.languageIds.includes(document.languageId)) {
+    if (
+      !config.enabled ||
+      this.isTemporarilyPaused() ||
+      !isPredictionEnabledForDocument(config, document)
+    ) {
       return [];
     }
 

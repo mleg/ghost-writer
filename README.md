@@ -60,6 +60,8 @@ The reference folder is read only when Ghost Writer starts or when you run **Gho
 - **Ghost Writer: Set OpenRouter API Key** — Store a key in VS Code Secret Storage.
 - **Ghost Writer: Select AI Provider** — Choose Ollama or OpenRouter and open the next setup step.
 - **Ghost Writer: Open Control Center** — Open the native menu for provider, model, diagnostics, references, and settings.
+- **Ghost Writer: Toggle Predictions for This Session** — Pause or resume inline predictions without changing saved settings.
+- **Ghost Writer: Configure Prediction File Types** — Enable predictions for selected file extensions.
 - **Ghost Writer: Select Model** — Load the provider's available models and choose one from a list.
 - **Ghost Writer: Run Connection Diagnostics** — Verify provider access without sending document text.
 - **Ghost Writer: Show Output** — Open diagnostic logs.
@@ -84,6 +86,7 @@ Example workspace settings:
 | `ghostWriter.model` | `qwen2.5:7b` | Model name or OpenRouter model ID. |
 | `ghostWriter.styleDirectory` | empty | Folder of local reference documents. |
 | `ghostWriter.fileExtensions` | TXT, MD, and more | Reference file types to index. |
+| `ghostWriter.predictionFileExtensions` | empty | File extensions where predictions are enabled; empty enables every supported text document. |
 | `ghostWriter.maxIndexSizeMB` | `100` | Maximum total size of documents held in the local index. |
 | `ghostWriter.contextCharacters` | `4000` | Nearby document context for LLM requests. |
 | `ghostWriter.maxSuggestionCharacters` | `500` | Maximum suggestion length. |

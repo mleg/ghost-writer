@@ -2,7 +2,7 @@
   "name": "ghost-writer-ollama",
   "displayName": "Ghost Writer: Tab Writing",
   "description": "LLM-powered inline text completion for writing in VS Code. Predict the next words and accept them with Tab.",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "publisher": "tetsuji16",
   "license": "MIT",
   "engines": {
@@ -54,6 +54,8 @@
     "onCommand:ghostWriter.selectModel",
     "onCommand:ghostWriter.configureProvider",
     "onCommand:ghostWriter.openControlCenter",
+    "onCommand:ghostWriter.togglePredictions",
+    "onCommand:ghostWriter.configurePredictionFileTypes",
     "onCommand:ghostWriter.testConnection",
     "onCommand:ghostWriter.setOpenRouterApiKey",
     "onCommand:ghostWriter.clearOpenRouterApiKey"
@@ -91,6 +93,14 @@
       {
         "command": "ghostWriter.openControlCenter",
         "title": "Ghost Writer: Open Control Center"
+      },
+      {
+        "command": "ghostWriter.togglePredictions",
+        "title": "Ghost Writer: Toggle Predictions for This Session"
+      },
+      {
+        "command": "ghostWriter.configurePredictionFileTypes",
+        "title": "Ghost Writer: Configure Prediction File Types"
       },
       {
         "command": "ghostWriter.testConnection",
@@ -136,6 +146,14 @@
             "asciidoc"
           ],
           "description": "VS Code language IDs that enable writing completions."
+        },
+        "ghostWriter.predictionFileExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "File extensions where predictions are enabled. Leave empty to enable every supported text document."
         },
         "ghostWriter.styleDirectory": {
           "type": "string",

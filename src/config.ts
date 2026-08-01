@@ -22,6 +22,7 @@ export interface GhostWriterConfig {
   openrouterUrl: string;
   model: string;
   languageIds: string[];
+  predictionFileExtensions: string[];
   styleDirectory: string;
   fileExtensions: string[];
   maxReferenceFiles: number;
@@ -98,6 +99,7 @@ const DEFAULTS = {
   openrouterUrl: "https://openrouter.ai/api/v1",
   model: "qwen2.5:7b",
   languageIds: ["plaintext", "markdown", "restructuredtext", "latex", "asciidoc"] as string[],
+  predictionFileExtensions: [] as string[],
   styleDirectory: "",
   fileExtensions: [".txt", ".md", ".markdown", ".rst", ".adoc", ".tex"] as string[],
   maxReferenceFiles: 300,
@@ -216,6 +218,11 @@ export function getConfig(resource?: vscode.Uri): GhostWriterConfig {
   const cacheTtlMs = getNumber(config, "cacheTtlMs", DEFAULTS.cacheTtlMs, 1000, 3600000);
 
   const languageIds = getStringArray(config, "languageIds", DEFAULTS.languageIds);
+  const predictionFileExtensions = getStringArray(
+    config,
+    "predictionFileExtensions",
+    DEFAULTS.predictionFileExtensions
+  ).map((ext) => (ext.startsWith(".") ? ext.toLowerCase() : `.${ext.toLowerCase()}`));
   const fileExtensions = getStringArray(config, "fileExtensions", DEFAULTS.fileExtensions)
     .map((ext) => (ext.startsWith(".") ? ext.toLowerCase() : `.${ext.toLowerCase()}`));
 
@@ -240,6 +247,7 @@ export function getConfig(resource?: vscode.Uri): GhostWriterConfig {
     openrouterUrl: getOpenRouterUrl(config),
     model: model,
     languageIds,
+    predictionFileExtensions,
     styleDirectory: getString(config, "styleDirectory", DEFAULTS.styleDirectory).trim(),
     fileExtensions,
     maxReferenceFiles,
@@ -273,4 +281,11 @@ export function resolveStyleDirectory(config: GhostWriterConfig, resource?: vsco
     ? vscode.workspace.getWorkspaceFolder(resource)
     : vscode.workspace.workspaceFolders?.[0];
   return folder ? path.resolve(folder.uri.fsPath, config.styleDirectory) : undefined;
+}
+
+export function isPredictionEnabledForDocument(config: GhostWriterConfig, document: vscode.TextDocument): boolean {
+  if (config.predictionFileExtensions.length > 0) {
+    return config.predictionFileExtensions.includes(path.extname(document.fileName).toLowerCase());
+  }
+  return config.languageIds.includes(document.languageId);
 }

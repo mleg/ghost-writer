@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { WritingCompletionProvider } from "./completionProvider";
-import { getConfig, resolveStyleDirectory } from "./config";
+import { getConfig, isPredictionEnabledForDocument, resolveStyleDirectory } from "./config";
 import { DocumentIndex } from "./documentIndex";
 import { IProvider, createProvider } from "./providers";
 
@@ -13,6 +13,7 @@ let completionProvider: WritingCompletionProvider;
 let secrets: vscode.SecretStorage;
 let openRouterKeyPrompt: Promise<boolean> | undefined;
 let completionErrorNotificationVisible = false;
+let predictionsTemporarilyPaused = false;
 const inlineDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 // rebuildIndex 多重実行防止用ミューテックス
 let rebuildLock = false;
@@ -28,7 +29,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     index,
     output,
     getConfig,
-    (message) => void showCompletionError(message)
+    (message) => void showCompletionError(message),
+    () => predictionsTemporarilyPaused
   );
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
   statusBar.command = {
@@ -53,6 +55,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ghostWriter.selectModel", () => selectModel()),
     vscode.commands.registerCommand("ghostWriter.configureProvider", () => configureProvider()),
     vscode.commands.registerCommand("ghostWriter.openControlCenter", () => openControlCenter()),
+    vscode.commands.registerCommand("ghostWriter.togglePredictions", () => togglePredictions()),
+    vscode.commands.registerCommand("ghostWriter.configurePredictionFileTypes", () => configurePredictionFileTypes()),
     vscode.commands.registerCommand("ghostWriter.testConnection", () => testConnection()),
     vscode.commands.registerCommand("ghostWriter.setOpenRouterApiKey", () => setOpenRouterApiKey()),
     vscode.commands.registerCommand("ghostWriter.clearOpenRouterApiKey", () => clearOpenRouterApiKey()),
@@ -100,7 +104,12 @@ export function deactivate(): void {
 
 function scheduleInlineCompletion(document: vscode.TextDocument): void {
   const config = getConfig(document.uri);
-  if (!config.enabled || config.triggerKind !== "debounce" || !config.languageIds.includes(document.languageId)) {
+  if (
+    !config.enabled ||
+    predictionsTemporarilyPaused ||
+    config.triggerKind !== "debounce" ||
+    !isPredictionEnabledForDocument(config, document)
+  ) {
     return;
   }
 
@@ -219,7 +228,7 @@ async function selectModel(): Promise<void> {
   await selectModelForCurrentProvider(false);
 }
 
-type ControlCenterAction = "provider" | "model" | "diagnostics" | "references" | "settings";
+type ControlCenterAction = "provider" | "model" | "diagnostics" | "references" | "settings" | "togglePredictions" | "fileTypes";
 
 interface ControlCenterItem extends vscode.QuickPickItem {
   action?: ControlCenterAction;
@@ -255,6 +264,20 @@ async function openControlCenter(): Promise<void> {
       detail: "Check the configured provider without sending document text",
       action: "diagnostics"
     },
+    { label: "Predictions", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: predictionsTemporarilyPaused ? "$(play) Resume Predictions" : "$(debug-pause) Pause Predictions",
+      detail: predictionsTemporarilyPaused
+        ? "Resume inline predictions for this VS Code session"
+        : "Pause inline predictions until VS Code is restarted or resumed",
+      action: "togglePredictions"
+    },
+    {
+      label: "$(symbol-array) Configure Prediction File Types",
+      description: config.predictionFileExtensions.length ? config.predictionFileExtensions.join(", ") : "All supported text files",
+      detail: "Enable or disable predictions by file extension",
+      action: "fileTypes"
+    },
     { label: "Writing references", kind: vscode.QuickPickItemKind.Separator },
     {
       label: "$(folder-opened) Select Reference Folder",
@@ -281,6 +304,12 @@ async function openControlCenter(): Promise<void> {
     case "diagnostics":
       await testConnection();
       break;
+    case "togglePredictions":
+      togglePredictions();
+      break;
+    case "fileTypes":
+      await configurePredictionFileTypes();
+      break;
     case "references":
       await selectStyleDirectory();
       break;
@@ -288,6 +317,72 @@ async function openControlCenter(): Promise<void> {
       await openSettings();
       break;
   }
+}
+
+function togglePredictions(): void {
+  predictionsTemporarilyPaused = !predictionsTemporarilyPaused;
+  completionProvider.clearCache();
+  updateStatus();
+  void vscode.window.showInformationMessage(
+    predictionsTemporarilyPaused
+      ? "Ghost Writer predictions are paused for this VS Code session."
+      : "Ghost Writer predictions are resumed."
+  );
+}
+
+async function configurePredictionFileTypes(): Promise<void> {
+  const resource = vscode.window.activeTextEditor?.document.uri;
+  const config = getConfig(resource);
+  const supportedTypes = [
+    { extension: ".txt", description: "Plain text" },
+    { extension: ".md", description: "Markdown" },
+    { extension: ".markdown", description: "Markdown" },
+    { extension: ".rst", description: "reStructuredText" },
+    { extension: ".adoc", description: "AsciiDoc" },
+    { extension: ".tex", description: "LaTeX" }
+  ];
+  const currentExtension = path.extname(vscode.window.activeTextEditor?.document.fileName ?? "").toLowerCase();
+  if (currentExtension && !supportedTypes.some((item) => item.extension === currentExtension)) {
+    supportedTypes.push({ extension: currentExtension, description: "Current document" });
+  }
+  const allFilesKey = "__all_supported_text_files__";
+  const isAllFilesEnabled = config.predictionFileExtensions.length === 0;
+  const choice = await vscode.window.showQuickPick(
+    [
+      {
+        label: "$(check-all) All supported text files",
+        description: "No extension filter",
+        detail: "Recommended when you want predictions in every supported document",
+        extension: allFilesKey,
+        picked: isAllFilesEnabled
+      },
+      ...supportedTypes.map((item) => ({
+        label: item.extension,
+        description: item.description,
+        extension: item.extension,
+        picked: !isAllFilesEnabled && config.predictionFileExtensions.includes(item.extension)
+      }))
+    ],
+    {
+      title: "Ghost Writer: Prediction File Types",
+      placeHolder: "Choose the file extensions where predictions are enabled",
+      canPickMany: true
+    }
+  );
+  if (!choice) {
+    return;
+  }
+  const extensions = choice.some((item) => item.extension === allFilesKey)
+    ? []
+    : choice.map((item) => item.extension);
+  await vscode.workspace
+    .getConfiguration("ghostWriter", resource)
+    .update("predictionFileExtensions", extensions, vscode.ConfigurationTarget.Global);
+  void vscode.window.showInformationMessage(
+    extensions.length
+      ? `Ghost Writer predictions enabled for: ${extensions.join(", ")}`
+      : "Ghost Writer predictions enabled for all supported text files."
+  );
 }
 
 async function testConnection(): Promise<void> {
@@ -651,10 +746,13 @@ function updateStatus(): void {
     statusBar.hide();
     return;
   }
+  const icon = predictionsTemporarilyPaused ? "$(circle-slash)" : "👻";
   statusBar.text = index?.fileCount
-    ? `👻 Ghost Writer \u00b7 ${index.fileCount}`
-    : "👻 Ghost Writer";
-  statusBar.tooltip = "Ghost Writer: Select AI Provider";
+    ? `${icon} Ghost Writer \u00b7 ${index.fileCount}`
+    : `${icon} Ghost Writer`;
+  statusBar.tooltip = predictionsTemporarilyPaused
+    ? "Ghost Writer: Predictions paused — Open Control Center"
+    : "Ghost Writer: Open Control Center";
   statusBar.show();
 }
 
