@@ -11,6 +11,7 @@ let statusBar: vscode.StatusBarItem;
 let currentProvider: IProvider | null = null;
 let completionProvider: WritingCompletionProvider;
 let secrets: vscode.SecretStorage;
+let openRouterKeyPromptInProgress = false;
 // rebuildIndex 多重実行防止用ミューテックス
 let rebuildLock = false;
 
@@ -63,6 +64,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           const newConfig = await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri);
           currentProvider = await createProvider(newConfig, output);
           completionProvider.updateProvider(currentProvider);
+          if (event.affectsConfiguration("ghostWriter.provider") && newConfig.provider === "openrouter") {
+            void promptForOpenRouterApiKey();
+          }
         }
       }
     })
@@ -189,7 +193,7 @@ async function configureProvider(): Promise<void> {
     .update("provider", selection.provider, vscode.ConfigurationTarget.Global);
 
   if (selection.provider === "openrouter") {
-    await setOpenRouterApiKey();
+    await promptForOpenRouterApiKey();
     return;
   }
 
@@ -295,6 +299,18 @@ async function setOpenRouterApiKey(): Promise<void> {
   currentProvider = await createProvider(await getRuntimeConfig(vscode.window.activeTextEditor?.document.uri), output);
   completionProvider.updateProvider(currentProvider);
   void vscode.window.showInformationMessage("OpenRouter APIキーを秘密ストレージに保存しました。");
+}
+
+async function promptForOpenRouterApiKey(): Promise<void> {
+  if (openRouterKeyPromptInProgress || await secrets.get("openrouterApiKey")) {
+    return;
+  }
+  openRouterKeyPromptInProgress = true;
+  try {
+    await setOpenRouterApiKey();
+  } finally {
+    openRouterKeyPromptInProgress = false;
+  }
 }
 
 async function clearOpenRouterApiKey(): Promise<void> {
