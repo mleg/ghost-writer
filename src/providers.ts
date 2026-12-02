@@ -72,32 +72,34 @@ export function buildPrompt(context: PromptContext): string {
 
   const referencesText = references.length
     ? references
-        .map((ref, i) => `【参考文書${i + 1}: ${escapeReservedPromptTokens(ref.path)}】\n${escapeReservedPromptTokens(ref.text)}`)
+        .map((ref, i) => `[Reference document ${i + 1}: ${escapeReservedPromptTokens(ref.path)}]\n${escapeReservedPromptTokens(ref.text)}`)
         .join("\n\n")
-    : "（参考文書なし）";
+    : "(no reference documents)";
 
   return `${escapeReservedPromptTokens(systemInstruction)}
 
-次の制約を必ず守ってください。
-- カーソル位置にそのまま挿入できる「続き」だけを出力する
-- 解説、前置き、引用符、Markdownコードフェンスを付けない
-- 既存の文章を繰り返さない
-- 後続文がある場合は自然につながり、内容を重複させない
-- 参考文書は事実の正解ではなく、文体・語彙・構成の参考として使う
-- 最大${maxSuggestionCharacters}文字程度に収める
+Follow these rules:
+- Output only the continuation that can be inserted directly at the cursor.
+- Do not add explanations, prefaces, quotation marks, or Markdown code fences.
+- Do not repeat text that is already written.
+- If text follows the cursor, continue naturally without duplicating it.
+- Replace the ▌ marker with your continuation. Do not output the marker.
+- If the text before ▌ ends with a letter or digit and the continuation starts a new word, begin with a single space.
+- Use reference documents as examples of style and vocabulary, not as factual answers.
+- Keep the continuation under about ${maxSuggestionCharacters} characters.
 
-文書名: ${escapeReservedPromptTokens(documentName)}
+Document: ${escapeReservedPromptTokens(documentName)}
 
 <|GW_REFERENCES|>
 ${referencesText}
 <|GW_PREFIX|>
-${escapeReservedPromptTokens(prefix)}
+${escapeReservedPromptTokens(prefix)}▌
 <|GW_CURSOR|>
 <|GW_SUFFIX|>
 ${escapeReservedPromptTokens(suffix)}
 <|GW_END|>
 
-カーソル位置に入る続き:`;
+Continuation at the cursor:`;
 }
 
 /** 生成結果の後処理 */
@@ -108,8 +110,9 @@ export function cleanCompletion(text: string, maxCharacters: number): string {
   result = result.replace(new RegExp("^```+[\\w-]*\\s*\\n?"), "").replace(new RegExp("\\n?```+$"), "");
 
   // プレフィックス除去 (先頭・中間問わず、行頭でマッチ)
-  result = result.replace(new RegExp("^(?:続き|文章の続き|補完)\\s*[:：]\\s*"), "");
-  result = result.replace(new RegExp("\\n(?:続き|文章の続き|補完)\\s*[:：]\\s*", "g"), "\n");
+  const label = "(?:続き|文章の続き|補完|continuation|completion|here is the continuation|here's the continuation)";
+  result = result.replace(new RegExp(`^${label}\\s*[:：]\\s*`, "i"), "");
+  result = result.replace(new RegExp(`\\n${label}\\s*[:：]\\s*`, "gi"), "\n");
 
   // 特殊トークン以降を全て除去 (複数出現対応・貪欲マッチ)
   result = result.replace(new RegExp("<\\|GW_(?:END|SUFFIX|CURSOR|PREFIX|REFERENCES)\\|>[\\s\\S]*$"), "");
@@ -125,6 +128,8 @@ export function cleanCompletion(text: string, maxCharacters: number): string {
   for (const token of specialTokens) {
     result = result.split(token).join("");
   }
+  // Remove the cursor marker if the model echoed it.
+  result = result.split("▌").join("");
 
   return result.slice(0, maxCharacters);
 }
@@ -213,7 +218,7 @@ export class OllamaProvider implements IProvider {
       try {
         body = JSON.parse(rawBody);
       } catch {
-        throw new Error(`Ollamaから不正な応答を受信しました (${response.status})`);
+        throw new Error(`Received an invalid response from Ollama (${response.status})`);
       }
 
       if (!response.ok || body.error) {
@@ -230,7 +235,7 @@ export class OllamaProvider implements IProvider {
       };
     } catch (error) {
       if (options.signal.aborted) { return { text: "", finishReason: "cancelled" }; }
-      if (controller.signal.aborted) { throw new Error("Ollamaへの接続がタイムアウトしました (120秒)"); }
+      if (controller.signal.aborted) { throw new Error("Timed out connecting to Ollama (120s)"); }
       const message = error instanceof Error ? error.message : String(error);
       this.output.appendLine(`[Ollama] ${message}`);
       throw error;
@@ -307,7 +312,7 @@ export class OllamaProvider implements IProvider {
       return { text: cleaned, finishReason: "stop" };
     } catch (error) {
       if (options.signal.aborted) { return { text: "", finishReason: "cancelled" }; }
-      if (controller.signal.aborted) { throw new Error("Ollamaへの接続がタイムアウトしました (120秒)"); }
+      if (controller.signal.aborted) { throw new Error("Timed out connecting to Ollama (120s)"); }
       const message = error instanceof Error ? error.message : String(error);
       this.output.appendLine(`[Ollama Stream] ${message}`);
       throw error;
@@ -389,7 +394,7 @@ export class OpenRouterProvider implements IProvider {
       try {
         body = JSON.parse(rawBody);
       } catch {
-        throw new Error(`OpenRouterから不正な応答を受信しました (${response.status})`);
+        throw new Error(`Received an invalid response from OpenRouter (${response.status})`);
       }
 
       if (!response.ok || body.error) {
@@ -408,7 +413,7 @@ export class OpenRouterProvider implements IProvider {
       };
     } catch (error) {
       if (options.signal.aborted) { return { text: "", finishReason: "cancelled" }; }
-      if (controller.signal.aborted) { throw new Error("OpenRouterへの接続がタイムアウトしました (120秒)"); }
+      if (controller.signal.aborted) { throw new Error("Timed out connecting to OpenRouter (120s)"); }
       const message = error instanceof Error ? error.message : String(error);
       this.output.appendLine(`[OpenRouter] ${message}`);
       throw error;
@@ -492,7 +497,7 @@ export class OpenRouterProvider implements IProvider {
       return { text: cleaned, finishReason: "stop" };
     } catch (error) {
       if (options.signal.aborted) { return { text: "", finishReason: "cancelled" }; }
-      if (controller.signal.aborted) { throw new Error("OpenRouterへの接続がタイムアウトしました (120秒)"); }
+      if (controller.signal.aborted) { throw new Error("Timed out connecting to OpenRouter (120s)"); }
       const message = error instanceof Error ? error.message : String(error);
       this.output.appendLine(`[OpenRouter Stream] ${message}`);
       throw error;
@@ -519,7 +524,7 @@ export class OpenRouterProvider implements IProvider {
 
   async testConnection(): Promise<{ ok: boolean; error?: string }> {
     if (!this.config.openrouterApiKey) {
-      return { ok: false, error: "APIキーが設定されていません" };
+      return { ok: false, error: "No API key is configured." };
     }
     try {
       const response = await fetch(`${this.config.openrouterUrl}/auth/key`, {

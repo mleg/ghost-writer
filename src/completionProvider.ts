@@ -101,7 +101,7 @@ export class WritingCompletionProvider implements vscode.InlineCompletionItemPro
       );
       this.state.currentSuggestions = suggestions;
       this.state.currentIndex = 0;
-      this.output.appendLine(`[Local] ${suggestions.length}件の辞書補完を提示`);
+      this.output.appendLine(`[Local] Offering ${suggestions.length} dictionary completion(s).`);
       return suggestions;
     }
 

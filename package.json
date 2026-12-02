@@ -2,7 +2,7 @@
   "name": "ghost-writer-ollama",
   "displayName": "Ghost Writer: Tab Writing",
   "description": "AI-powered inline writing completions for VS Code using local Ollama or OpenRouter. Continue notes, docs, fiction, and more with native ghost text and Tab.",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "publisher": "tetsuji16",
   "license": "MIT",
   "sponsor": {
@@ -247,7 +247,7 @@
           "type": "string",
           "default": "https://openrouter.ai/api/v1",
           "scope": "machine",
-          "description": "Base URL for the OpenRouter API. Run 'Ghost Writer: Set OpenRouter API Key' from the Command Palette to save the key securely."
+          "description": "Base URL for the OpenRouter API. Accepts the official endpoint or an http(s) loopback proxy such as http://127.0.0.1:4000/v1."
         },
         "ghostWriter.maxIndexSizeMB": {
           "type": "number",

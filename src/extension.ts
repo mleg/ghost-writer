@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { WritingCompletionProvider } from "./completionProvider";
-import { getConfig, isPredictionEnabledForDocument, resolveStyleDirectory } from "./config";
+import { getConfig, isLoopbackOpenRouterUrl, isPredictionEnabledForDocument, resolveStyleDirectory } from "./config";
 import { DocumentIndex } from "./documentIndex";
 import { IProvider, createProvider } from "./providers";
 
@@ -93,7 +93,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   updateStatus();
   await rebuildIndex(false);
-  output.appendLine("Ghost Writerを起動しました。");
+  output.appendLine("Ghost Writer activated.");
 }
 
 export function deactivate(): void {
@@ -145,7 +145,7 @@ function scheduleInlineCompletion(document: vscode.TextDocument): void {
 async function rebuildIndex(showNotification = true): Promise<void> {
   // 多重実行防止
   if (rebuildLock) {
-    output.appendLine("[索引] 再構築中のためスキップしました。");
+    output.appendLine("[Index] Skipped: a rebuild is already in progress.");
     return;
   }
   rebuildLock = true;
@@ -158,7 +158,7 @@ async function rebuildIndex(showNotification = true): Promise<void> {
     updateStatus();
     rebuildLock = false;
     if (showNotification) {
-      void vscode.window.showInformationMessage("参照フォルダーは設定されていません。");
+      void vscode.window.showInformationMessage("No reference folder is configured.");
     }
     return;
   }
@@ -169,7 +169,7 @@ async function rebuildIndex(showNotification = true): Promise<void> {
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Window,
-        title: "Ghost Writer: 参照文書を読み込み中"
+        title: "Ghost Writer: Loading reference documents"
       },
       () => index.rebuild(directory, {
         extensions: config.fileExtensions,
@@ -179,16 +179,16 @@ async function rebuildIndex(showNotification = true): Promise<void> {
       })
     );
     completionProvider?.clearCache();
-    output.appendLine(`[索引] ${directory} から ${index.fileCount} ファイルを読み込みました。`);
+    output.appendLine(`[Index] Loaded ${index.fileCount} files from ${directory}.`);
     if (showNotification) {
-      void vscode.window.showInformationMessage(`Ghost Writer: ${index.fileCount}件の参照文書を読み込みました。`);
+      void vscode.window.showInformationMessage(`Ghost Writer: Loaded ${index.fileCount} reference documents.`);
     }
   } catch (error) {
     index.clear();
     const message = error instanceof Error ? error.message : String(error);
-    output.appendLine(`[索引] ${message}`);
+    output.appendLine(`[Index] ${message}`);
     if (showNotification) {
-      void vscode.window.showErrorMessage(`参照文書を読み込めません: ${message}`);
+      void vscode.window.showErrorMessage(`Could not load reference documents: ${message}`);
     }
   } finally {
     updateStatus();
@@ -201,7 +201,7 @@ async function selectStyleDirectory(): Promise<void> {
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: false,
-    openLabel: "このフォルダーを参照"
+    openLabel: "Use This Folder"
   });
   if (!selected?.[0]) {
     return;
@@ -598,7 +598,7 @@ async function openProviderSettings(provider: "ollama" | "openrouter"): Promise<
 
 async function generateAtCursor(): Promise<void> {
   if (!currentProvider) {
-    void vscode.window.showErrorMessage("プロバイダが初期化されていません。");
+    void vscode.window.showErrorMessage("The provider is not initialized.");
     return;
   }
   const editor = vscode.window.activeTextEditor;
@@ -620,7 +620,7 @@ async function generateAtCursor(): Promise<void> {
     const completion = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: `Ghost Writer (${config.model}) が執筆中…`,
+        title: `Ghost Writer (${config.model}) is writing…`,
         cancellable: true
       },
       async (_progress, token) => {
@@ -659,14 +659,14 @@ async function generateAtCursor(): Promise<void> {
     ) {
       await editor.edit((builder) => builder.insert(position, completion));
     } else if (completion) {
-      output.appendLine("[生成] 文書が変更されたため、古い生成結果を破棄しました。");
+      output.appendLine("[Generate] Discarded a stale result because the document changed.");
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    output.appendLine(`[生成] ${message}`);
+    output.appendLine(`[Generate] ${message}`);
     const action = await vscode.window.showErrorMessage(
       `Ghost Writer: ${message}`,
-      "ログを表示"
+      "Show Log"
     );
     if (action) {
       output.show();
@@ -678,9 +678,11 @@ async function generateAtCursor(): Promise<void> {
 
 async function getRuntimeConfig(resource?: vscode.Uri): Promise<ReturnType<typeof getConfig>> {
   const config = getConfig(resource);
+  const storedKey = await secrets.get("openrouterApiKey") ?? "";
+  const localProxy = config.provider === "openrouter" && isLoopbackOpenRouterUrl(config.openrouterUrl);
   return {
     ...config,
-    openrouterApiKey: await secrets.get("openrouterApiKey") ?? ""
+    openrouterApiKey: storedKey || (localProxy ? "local" : "")
   };
 }
 
@@ -697,8 +699,8 @@ async function refreshCurrentProvider(resource?: vscode.Uri): Promise<ReturnType
 
 async function setOpenRouterApiKey(): Promise<boolean> {
   const key = await vscode.window.showInputBox({
-    title: "Ghost Writer: OpenRouter APIキー",
-    prompt: "キーはVS Codeの秘密ストレージにのみ保存されます。",
+    title: "Ghost Writer: OpenRouter API Key",
+    prompt: "The key is stored only in VS Code Secret Storage.",
     password: true,
     ignoreFocusOut: true
   });
@@ -707,11 +709,16 @@ async function setOpenRouterApiKey(): Promise<boolean> {
   }
   await secrets.store("openrouterApiKey", key.trim());
   await refreshCurrentProvider(vscode.window.activeTextEditor?.document.uri);
-  void vscode.window.showInformationMessage("OpenRouter APIキーを秘密ストレージに保存しました。");
+  void vscode.window.showInformationMessage("Saved the OpenRouter API key in Secret Storage.");
   return true;
 }
 
 async function promptForOpenRouterApiKey(): Promise<boolean> {
+  const config = getConfig(vscode.window.activeTextEditor?.document.uri);
+  if (config.provider === "openrouter" && isLoopbackOpenRouterUrl(config.openrouterUrl)) {
+    // A loopback proxy injects the real key upstream, so a placeholder is enough.
+    return true;
+  }
   if (await secrets.get("openrouterApiKey")) {
     return true;
   }
@@ -729,7 +736,7 @@ async function promptForOpenRouterApiKey(): Promise<boolean> {
 async function clearOpenRouterApiKey(): Promise<void> {
   await secrets.delete("openrouterApiKey");
   await refreshCurrentProvider(vscode.window.activeTextEditor?.document.uri);
-  void vscode.window.showInformationMessage("保存済みOpenRouter APIキーを削除しました。");
+  void vscode.window.showInformationMessage("Removed the saved OpenRouter API key.");
 }
 
 async function showCompletionError(message: string): Promise<void> {

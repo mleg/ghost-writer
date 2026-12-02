@@ -45,47 +45,47 @@ export interface GhostWriterConfig {
 const DEFAULT_PERSONAS: Persona[] = [
   {
     id: "default",
-    name: "デフォルト",
-    description: "バランスの取れた汎用的な文体",
-    systemInstruction: "あなたは文書執筆を補助するゴーストライターです。直前の文章の言語、文体、語調、視点、書式を保って自然な続きを書いてください。"
+    name: "Default",
+    description: "Balanced, general-purpose writing style",
+    systemInstruction: "You are a ghostwriter that helps people write documents. Continue naturally while preserving the language, style, tone, point of view, and formatting of the preceding text."
   },
   {
     id: "formal",
-    name: "フォーマル・ビジネス",
-    description: "丁寧語・敬語を使ったビジネス文書向け",
-    systemInstruction: "あなたはビジネス文書のプロフェッショナルなゴーストライターです。丁寧語・敬語を適切に使い、論理的で簡潔な文章を書いてください。箇条書きや見出し構造を保ちます。",
+    name: "Formal Business",
+    description: "Professional business writing with a concise, logical style",
+    systemInstruction: "You are a professional ghostwriter for business documents. Write concise, logical prose with an appropriate professional tone. Preserve lists and heading structure.",
     temperature: 0.3,
     maxSuggestionCharacters: 800
   },
   {
     id: "creative",
-    name: "クリエイティブ・小説",
-    description: "感情豊かで描写的な小説・エッセイ向け",
-    systemInstruction: "あなたは小説・エッセイのゴーストライターです。情景描写、感情表現、比喩を用いて、読者の心に残る文学的な文章を書いてください。一人称・三人称の視点を保ちます。",
+    name: "Creative Fiction",
+    description: "Expressive fiction and essay writing",
+    systemInstruction: "You are a ghostwriter for fiction and essays. Use vivid scenes, emotion, and imagery to create memorable prose while preserving the established narrative point of view.",
     temperature: 0.8,
     maxSuggestionCharacters: 1000
   },
   {
     id: "technical",
-    name: "技術文書・ドキュメント",
-    description: "正確で構造化された技術文書向け",
-    systemInstruction: "あなたは技術文書・APIドキュメントのゴーストライターです。正確性、一貫性、簡潔さを重視し、専門用語を適切に使用してください。コード例、手順、注意書きの形式を保ちます。",
+    name: "Technical Documentation",
+    description: "Accurate and structured technical writing",
+    systemInstruction: "You are a ghostwriter for technical and API documentation. Prioritize accuracy, consistency, and clarity. Preserve code examples, procedures, and warnings.",
     temperature: 0.2,
     maxSuggestionCharacters: 600
   },
   {
     id: "academic",
-    name: "学術・論文",
-    description: "客観的で論理的な学術論文向け",
-    systemInstruction: "あなたは学術論文・レポートのゴーストライターです。客観的事実に基づき、論理的構成で、引用・参考文献形式を意識した文章を書いてください。主観を排し、受動態・定型表現を適切に用います。",
+    name: "Academic",
+    description: "Objective and logical academic writing",
+    systemInstruction: "You are a ghostwriter for academic papers and reports. Write with an objective, logical structure and preserve citation and reference conventions. Avoid unsupported subjective claims.",
     temperature: 0.3,
     maxSuggestionCharacters: 800
   },
   {
     id: "casual",
-    name: "カジュアル・ブログ",
-    description: "親しみやすいブログ・SNS投稿向け",
-    systemInstruction: "あなたはブログ・SNS投稿のゴーストライターです。読者に語りかけるような親しみやすいトーンで、絵文字や改行を効果的に使い、共感を呼ぶ文章を書いてください。",
+    name: "Casual Blog",
+    description: "Friendly blog and social writing",
+    systemInstruction: "You are a ghostwriter for blog posts and social content. Write in a friendly, conversational tone and use line breaks and emphasis effectively.",
     temperature: 0.7,
     maxSuggestionCharacters: 500
   }
@@ -110,12 +110,12 @@ const DEFAULTS = {
   inlineSuggestionCharacters: 80,
   temperature: 0.65,
   debounceMs: 650,
-  systemInstruction: "あなたは文書執筆を補助するゴーストライターです。直前の文章の言語、文体、語調、視点、書式を保って自然な続きを書いてください。",
+  systemInstruction: "You are a ghostwriter that helps people write documents. Continue naturally while preserving the language, style, tone, point of view, and formatting of the preceding text.",
   triggerKind: "debounce" as TriggerKind,
   personas: DEFAULT_PERSONAS,
   activePersonaId: "default",
   enableCache: true,
-  cacheTtlMs: 5 * 60 * 1000, // 5分
+  cacheTtlMs: 5 * 60 * 1000, // 5 minutes
   debug: false,
 } as const;
 
@@ -134,11 +134,24 @@ function getString(config: vscode.WorkspaceConfiguration, key: string, defaultVa
   return typeof raw === "string" ? raw : defaultValue;
 }
 
+export function isLoopbackOpenRouterUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") { return false; }
+    if (url.username || url.password) { return false; }
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
 function getOpenRouterUrl(config: vscode.WorkspaceConfiguration): string {
   const configured = getString(config, "openrouterUrl", DEFAULTS.openrouterUrl).trim();
   try {
     const url = new URL(configured);
-    if (url.protocol === "https:" && url.hostname === "openrouter.ai") {
+    const official = url.protocol === "https:" && url.hostname === "openrouter.ai";
+    if ((official || isLoopbackOpenRouterUrl(configured)) && !url.username && !url.password) {
       return url.toString().replace(/\/+$/, "");
     }
   } catch {
